@@ -1,0 +1,8 @@
+{
+  "name": "ecoblueher",
+  "description": "Self-hosted e-commerce storefront, customer portal, affiliate program, and Referral Network commission dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

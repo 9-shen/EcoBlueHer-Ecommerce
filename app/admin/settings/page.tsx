@@ -1,0 +1,699 @@
+'use client';
+
+import React, { useState } from 'react';
+import { RefreshCw, RotateCcw } from 'lucide-react';
+import { calculateOrderCashback } from '@/lib/cashback';
+import { formatMoney } from '@/lib/commission-engine';
+import { CURRENCY_META, SUPPORTED_CURRENCIES } from '@/lib/exchange-rates';
+import { useApp } from '@/lib/store';
+import type { CommissionValueType, CurrencyCode } from '@/lib/types';
+
+export default function AdminSettingsPage() {
+  const {
+    state,
+    currency: activeCurrency,
+    setCurrency: setActiveCurrency,
+    exchangeRates,
+    exchangeRatesLoading,
+    refreshExchangeRates,
+    updateSettings,
+    resetPrototypeData,
+    showToast,
+  } = useApp();
+  const [tab, setTab] = useState<'general' | 'currency' | 'shipping' | 'cashback' | 'smtp'>('general');
+
+  const [storeName, setStoreName] = useState(state.settings.storeName);
+  const [supportEmail, setSupportEmail] = useState(state.settings.supportEmail);
+  const [phone, setPhone] = useState(state.settings.phone);
+  const [address, setAddress] = useState(state.settings.address);
+  const [currency, setCurrency] = useState<CurrencyCode>(state.settings.currency || 'MAD');
+  const [converterMad, setConverterMad] = useState('1000');
+  const [vatRate, setVatRate] = useState(String(state.settings.vatRate));
+  const [flatShippingFee, setFlatShippingFee] = useState(String(state.settings.flatShippingFee));
+  const [freeShippingThreshold, setFreeShippingThreshold] = useState(
+    String(state.settings.freeShippingThreshold)
+  );
+  const [guestCheckout, setGuestCheckout] = useState(state.settings.guestCheckoutEnabled);
+  const [maxImageUploadSizeMb, setMaxImageUploadSizeMb] = useState(
+    String(state.settings.maxImageUploadSizeMb ?? 1)
+  );
+  const [cashbackEnabledDraft, setCashbackEnabledDraft] = useState<boolean | null>(null);
+  const [cashbackTypeDraft, setCashbackTypeDraft] = useState<CommissionValueType | null>(null);
+  const [cashbackValueDraft, setCashbackValueDraft] = useState<string | null>(null);
+  const [cashbackPreviewMad, setCashbackPreviewMad] = useState('1000');
+
+  const cashbackEnabled = cashbackEnabledDraft ?? state.settings.cashbackEnabled ?? true;
+  const cashbackType = cashbackTypeDraft ?? state.settings.cashbackType ?? 'percentage';
+  const cashbackValue =
+    cashbackValueDraft ?? String(state.settings.cashbackValue ?? 5);
+
+  const [smtpHost, setSmtpHost] = useState(state.settings.smtpHost);
+  const [smtpPort, setSmtpPort] = useState(String(state.settings.smtpPort));
+  const [smtpFromEmail, setSmtpFromEmail] = useState(state.settings.smtpFromEmail);
+  const [orderTemplate, setOrderTemplate] = useState(state.settings.emailOrderConfirmationTemplate);
+
+  const parsedCashbackVal = Math.max(0, Number(cashbackValue) || 0);
+  const clampedCashbackVal =
+    cashbackType === 'percentage' ? Math.min(100, parsedCashbackVal) : parsedCashbackVal;
+
+  const cashbackPreviewSample = Math.max(0, Number(cashbackPreviewMad) || 0);
+  const cashbackPreviewFirst = calculateOrderCashback({
+    subtotal: cashbackPreviewSample,
+    priorQualifyingOrderCount: 0,
+    settings: {
+      cashbackEnabled,
+      cashbackType,
+      cashbackValue: clampedCashbackVal,
+    },
+  });
+  const cashbackPreviewRepeat = calculateOrderCashback({
+    subtotal: cashbackPreviewSample,
+    priorQualifyingOrderCount: 1,
+    settings: {
+      cashbackEnabled,
+      cashbackType,
+      cashbackValue: clampedCashbackVal,
+    },
+  });
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsedMaxMb = Number(maxImageUploadSizeMb);
+    updateSettings({
+      storeName: storeName.trim() || 'ecoblueher',
+      supportEmail,
+      phone,
+      address,
+      currency,
+      vatRate: Number(vatRate) || 0,
+      flatShippingFee: Number(flatShippingFee) || 0,
+      freeShippingThreshold: Number(freeShippingThreshold) || 0,
+      guestCheckoutEnabled: guestCheckout,
+      maxImageUploadSizeMb: Number.isFinite(parsedMaxMb) && parsedMaxMb > 0 ? parsedMaxMb : 1,
+      cashbackEnabled,
+      cashbackType,
+      cashbackValue: clampedCashbackVal,
+      smtpHost,
+      smtpPort: Number(smtpPort) || 587,
+      smtpFromEmail,
+      emailOrderConfirmationTemplate: orderTemplate,
+    });
+    setCashbackEnabledDraft(null);
+    setCashbackTypeDraft(null);
+    setCashbackValueDraft(null);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl font-medium text-slate-900 dark:text-slate-100">
+            Store Settings
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
+            Store identity, default currency, shipping & VAT rules, SMTP email configuration, and
+            prototype storage reset.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={resetPrototypeData}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-red-500 hover:text-red-700 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          Reset Local Demo Data
+        </button>
+      </div>
+
+      {/* Tabs */}
+      <div className="inline-flex flex-wrap p-1 bg-slate-100 dark:bg-slate-800 rounded-lg gap-0.5">
+        {(
+          [
+            { id: 'general', label: 'General & Media' },
+            { id: 'currency', label: 'Currency & Rates' },
+            { id: 'shipping', label: 'Shipping, VAT & Checkout' },
+            { id: 'cashback', label: 'Cashback' },
+            { id: 'smtp', label: 'SMTP & Email Templates' },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            data-testid={`settings-tab-${t.id}`}
+            onClick={() => setTab(t.id)}
+            className={`px-4 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
+              tab === t.id
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <form
+        onSubmit={handleSave}
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 space-y-5 max-w-3xl"
+      >
+        {tab === 'general' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="set-store-name" className="block text-xs font-medium mb-1">
+                  Store Name
+                </label>
+                <input
+                  id="set-store-name"
+                  type="text"
+                  value={storeName}
+                  onChange={(e) => setStoreName(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="set-currency" className="block text-xs font-medium mb-1">
+                  Default Currency
+                </label>
+                <select
+                  id="set-currency"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                >
+                  <option value="MAD">MAD (Moroccan Dirham)</option>
+                  <option value="EUR">EUR (Euro)</option>
+                  <option value="USD">USD (US Dollar)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="set-email" className="block text-xs font-medium mb-1">
+                  Support Email
+                </label>
+                <input
+                  id="set-email"
+                  type="email"
+                  value={supportEmail}
+                  onChange={(e) => setSupportEmail(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="set-phone" className="block text-xs font-medium mb-1">
+                  Studio Phone
+                </label>
+                <input
+                  id="set-phone"
+                  type="text"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="set-address" className="block text-xs font-medium mb-1">
+                Physical Address
+              </label>
+              <input
+                id="set-address"
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+              />
+            </div>
+
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+              <div className="max-w-xs">
+                <label htmlFor="set-max-upload-mb" className="block text-xs font-medium mb-1">
+                  Max Image Upload Size (MB)
+                </label>
+                <input
+                  id="set-max-upload-mb"
+                  type="number"
+                  min="0.1"
+                  max="10"
+                  step="0.1"
+                  value={maxImageUploadSizeMb}
+                  onChange={(e) => setMaxImageUploadSizeMb(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Dynamically enforced on Featured Image and Product Gallery uploads (default: 1 MB).
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'currency' && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="set-currency-tab" className="block text-xs font-medium mb-1">
+                  Default Store Currency
+                </label>
+                <select
+                  id="set-currency-tab"
+                  data-testid="settings-default-currency"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                >
+                  <option value="MAD">MAD — Moroccan Dirham (Default)</option>
+                  <option value="EUR">EUR — Euro (€)</option>
+                  <option value="USD">USD — US Dollar ($)</option>
+                </select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Base ledger currency is MAD. All prices convert automatically to EUR &amp; USD.
+                </p>
+              </div>
+
+              <div>
+                <p className="block text-xs font-medium mb-1">Active Admin Preview Currency</p>
+                <div className="inline-flex items-center p-1 bg-slate-100 dark:bg-slate-800 rounded-md">
+                  {SUPPORTED_CURRENCIES.map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => setActiveCurrency(code)}
+                      className={`px-3.5 py-1.5 text-xs font-mono rounded transition-colors cursor-pointer ${
+                        activeCurrency === code
+                          ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-semibold shadow-xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                      }`}
+                    >
+                      {code}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Also available anytime in the Admin top bar.
+                </p>
+              </div>
+            </div>
+
+            {/* Live Exchange Rates Card */}
+            <div className="border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-4 bg-slate-50/60 dark:bg-slate-950/40">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Live Exchange Rates (MAD Base)
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Provider: {exchangeRates.provider} · Updated{' '}
+                    <span className="font-mono">
+                      {exchangeRates.fetchedAt.replace('T', ' ').slice(0, 16)} UTC
+                    </span>
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={exchangeRatesLoading}
+                  onClick={() => void refreshExchangeRates(true)}
+                  data-testid="refresh-exchange-rates-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-teal-700 rounded-md cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${exchangeRatesLoading ? 'animate-spin' : ''}`} />
+                  {exchangeRatesLoading ? 'Syncing...' : 'Refresh Live Rates'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {SUPPORTED_CURRENCIES.map((code) => {
+                  const rate = exchangeRates.rates[code];
+                  const inverse = rate > 0 ? 1 / rate : 0;
+                  const meta = CURRENCY_META[code];
+                  return (
+                    <div
+                      key={code}
+                      data-testid={`exchange-rate-card-${code}`}
+                      className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5"
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          {meta.code} · {meta.name}
+                        </span>
+                        {meta.isDefault && (
+                          <span className="font-mono text-[10px] text-teal-800 dark:text-teal-400">
+                            Default
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-2 font-mono tabular-nums text-lg font-semibold text-slate-900 dark:text-slate-100">
+                        {code === 'MAD'
+                          ? '1.0000 MAD'
+                          : `1 MAD = ${meta.symbol}${rate.toFixed(4)}`}
+                      </p>
+                      <p className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500">
+                        {code === 'MAD'
+                          ? 'Canonical store base'
+                          : `1 ${code} ≈ ${inverse.toFixed(2)} MAD`}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Live Conversion Preview */}
+            <div className="border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Conversion Preview
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Test any MAD catalog or payout amount against the active live rates.
+                  </p>
+                </div>
+                <div className="w-full sm:w-44">
+                  <label htmlFor="converter-mad" className="block text-[11px] text-slate-500 mb-1">
+                    Amount in MAD
+                  </label>
+                  <input
+                    id="converter-mad"
+                    data-testid="rate-converter-input"
+                    type="number"
+                    min="0"
+                    step="10"
+                    value={converterMad}
+                    onChange={(e) => setConverterMad(e.target.value)}
+                    className="w-full px-3 py-1.5 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {SUPPORTED_CURRENCIES.map((code) => (
+                  <div
+                    key={code}
+                    className="flex items-center justify-between px-3 py-2 rounded-md bg-slate-50 dark:bg-slate-800/40 text-xs"
+                  >
+                    <span className="text-slate-500">{code}</span>
+                    <span
+                      data-testid={`converter-output-${code}`}
+                      className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100"
+                    >
+                      {formatMoney(Math.max(0, Number(converterMad) || 0), code, exchangeRates.rates)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'shipping' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="set-vat" className="block text-xs font-medium mb-1">
+                  VAT Percentage (%)
+                </label>
+                <input
+                  id="set-vat"
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={vatRate}
+                  onChange={(e) => setVatRate(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="set-ship-fee" className="block text-xs font-medium mb-1">
+                  Flat Shipping Rate (MAD)
+                </label>
+                <input
+                  id="set-ship-fee"
+                  type="number"
+                  min="0"
+                  value={flatShippingFee}
+                  onChange={(e) => setFlatShippingFee(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="set-free-ship" className="block text-xs font-medium mb-1">
+                  Free Shipping Over (MAD)
+                </label>
+                <input
+                  id="set-free-ship"
+                  type="number"
+                  min="0"
+                  value={freeShippingThreshold}
+                  onChange={(e) => setFreeShippingThreshold(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+              <input
+                type="checkbox"
+                checked={guestCheckout}
+                onChange={(e) => setGuestCheckout(e.target.checked)}
+              />
+              Allow guest checkout without account registration
+            </label>
+          </div>
+        )}
+
+        {tab === 'cashback' && (
+          <div className="space-y-6" data-testid="settings-cashback-panel">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Customer Loyalty Cashback
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Reward returning customers with wallet cashback starting from their 2nd order.
+                  First-time orders always earn 0.00 MAD.
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer shrink-0">
+                <input
+                  id="set-cashback-enabled"
+                  data-testid="cashback-enabled-checkbox"
+                  type="checkbox"
+                  checked={cashbackEnabled}
+                  onChange={(e) => setCashbackEnabledDraft(e.target.checked)}
+                  className="w-4 h-4 accent-teal-800 cursor-pointer"
+                />
+                <span>{cashbackEnabled ? 'Cashback Enabled' : 'Cashback Disabled'}</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="set-cashback-type" className="block text-xs font-medium mb-1">
+                  Cashback Reward Type
+                </label>
+                <select
+                  id="set-cashback-type"
+                  data-testid="cashback-type-select"
+                  value={cashbackType}
+                  disabled={!cashbackEnabled}
+                  onChange={(e) => setCashbackTypeDraft(e.target.value as CommissionValueType)}
+                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 disabled:opacity-50"
+                >
+                  <option value="percentage">Percentage (%) of Order Subtotal</option>
+                  <option value="fixed">Fixed Amount (MAD) per Order</option>
+                </select>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {cashbackType === 'percentage'
+                    ? 'Calculated as a percentage of the net order subtotal after promo discounts.'
+                    : 'Flat MAD amount credited to the customer wallet (capped at order subtotal).'}
+                </p>
+              </div>
+
+              <div>
+                <label htmlFor="set-cashback-value" className="block text-xs font-medium mb-1">
+                  {cashbackType === 'percentage'
+                    ? 'Cashback Percentage (%)'
+                    : 'Fixed Cashback Amount (MAD)'}
+                </label>
+                <div className="relative">
+                  <input
+                    id="set-cashback-value"
+                    data-testid="cashback-value-input"
+                    type="number"
+                    min="0"
+                    max={cashbackType === 'percentage' ? '100' : undefined}
+                    step={cashbackType === 'percentage' ? '0.5' : '1'}
+                    disabled={!cashbackEnabled}
+                    value={cashbackValue}
+                    onChange={(e) => setCashbackValueDraft(e.target.value)}
+                    className="w-full pl-3 pr-14 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 disabled:opacity-50"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400 pointer-events-none">
+                    {cashbackType === 'percentage' ? '%' : 'MAD'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Applies automatically to Order #2, #3, and every subsequent qualifying order.
+                </p>
+              </div>
+            </div>
+
+            {/* Live Eligibility Preview */}
+            <div className="border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-4 bg-slate-50/60 dark:bg-slate-950/40">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Cashback Rule Simulator
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Preview how customer orders are rewarded before saving.
+                  </p>
+                </div>
+                <div className="w-full sm:w-44">
+                  <label htmlFor="cashback-sim-mad" className="block text-[11px] text-slate-500 mb-1">
+                    Sample Order Subtotal (MAD)
+                  </label>
+                  <input
+                    id="cashback-sim-mad"
+                    type="number"
+                    min="0"
+                    step="50"
+                    value={cashbackPreviewMad}
+                    onChange={(e) => setCashbackPreviewMad(e.target.value)}
+                    className="w-full px-3 py-1.5 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      1st Purchase (Order #1)
+                    </span>
+                    <span className="text-[11px] text-slate-500">Excluded</span>
+                  </div>
+                  <p
+                    data-testid="cashback-preview-first"
+                    className="mt-2 font-mono tabular-nums text-lg font-semibold text-slate-500"
+                  >
+                    {formatMoney(cashbackPreviewFirst.cashbackAmount, activeCurrency, exchangeRates.rates)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    First order earns no cashback; unlocks rewards for the next purchase.
+                  </p>
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-900 rounded-lg p-3.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-slate-900 dark:text-slate-100">
+                      2nd+ Purchase (Order #2+)
+                    </span>
+                    <span className="text-[11px] font-medium text-teal-800 dark:text-teal-400">
+                      {cashbackEnabled ? 'Wallet Credit' : 'Disabled'}
+                    </span>
+                  </div>
+                  <p
+                    data-testid="cashback-preview-repeat"
+                    className="mt-2 font-mono tabular-nums text-lg font-semibold text-teal-800 dark:text-teal-400"
+                  >
+                    +{formatMoney(cashbackPreviewRepeat.cashbackAmount, activeCurrency, exchangeRates.rates)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {cashbackEnabled
+                      ? cashbackType === 'percentage'
+                        ? `${clampedCashbackVal}% of ${formatMoney(cashbackPreviewSample, activeCurrency, exchangeRates.rates)}`
+                        : `Fixed ${formatMoney(clampedCashbackVal, activeCurrency, exchangeRates.rates)} reward per repeat order`
+                      : 'Enable cashback above to reward returning buyers.'}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab === 'smtp' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label htmlFor="smtp-host" className="block text-xs font-medium mb-1">
+                  SMTP Host
+                </label>
+                <input
+                  id="smtp-host"
+                  type="text"
+                  value={smtpHost}
+                  onChange={(e) => setSmtpHost(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="smtp-port" className="block text-xs font-medium mb-1">
+                  Port (TLS/SSL)
+                </label>
+                <input
+                  id="smtp-port"
+                  type="number"
+                  value={smtpPort}
+                  onChange={(e) => setSmtpPort(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
+              <div>
+                <label htmlFor="smtp-from" className="block text-xs font-medium mb-1">
+                  From Address
+                </label>
+                <input
+                  id="smtp-from"
+                  type="email"
+                  value={smtpFromEmail}
+                  onChange={(e) => setSmtpFromEmail(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="tpl-order" className="block text-xs font-medium mb-1">
+                Order Confirmation Email Template
+              </label>
+              <textarea
+                id="tpl-order"
+                rows={4}
+                value={orderTemplate}
+                onChange={(e) => setOrderTemplate(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+              />
+              <p className="mt-1 text-[11px] text-slate-500">
+                Supported placeholders: {'{customer_name}'}, {'{order_number}'}, {'{order_total}'}
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => showToast(`Simulated test email dispatched to ${supportEmail}`, 'info')}
+              className="px-3.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-md cursor-pointer"
+            >
+              Send Test Email
+            </button>
+          </div>
+        )}
+
+        <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-end">
+          <button
+            type="submit"
+            className="px-5 py-2 text-xs font-semibold text-white bg-teal-800 hover:bg-teal-900 rounded-md cursor-pointer"
+          >
+            Save Settings
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

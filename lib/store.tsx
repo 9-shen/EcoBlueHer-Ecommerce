@@ -1,0 +1,2727 @@
+'use client';
+
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  calculateOrderCashback,
+  countCustomerQualifyingOrders,
+  shouldCreditCashbackImmediately,
+} from './cashback';
+import {
+  calculateOrderCommissions,
+  calculateOrderTotals,
+  formatMoney,
+  getEffectiveProductPrice,
+  resolveSponsorChain,
+  reverseOrderCommissions,
+  roundMoney,
+} from './commission-engine';
+import {
+  createFallbackSnapshot,
+  isExchangeRatesStale,
+  sanitizeExchangeRates,
+  setActiveExchangeRates,
+  SUPPORTED_CURRENCIES,
+  type ExchangeRatesSnapshot,
+} from './exchange-rates';
+import {
+  deleteCustomerSafely,
+  saveCustomerRecord,
+  toggleCustomerStatusRecord,
+  type SaveCustomerInput,
+} from './admin-customer';
+import {
+  buildAdminAssignedOrder,
+  type CreateAdminOrderInput,
+} from './admin-order';
+import { sanitizeCategorySeo } from './category-seo';
+import {
+  DEFAULT_CATEGORY_ID,
+  deleteCategoryWithFallback,
+  ensureDefaultCategory,
+  ensureProductCategories,
+} from './product-media';
+import {
+  formatVariationLabel,
+  getEffectiveVariationPrice,
+  getProductType,
+  normalizeProductSummaryFields,
+} from './product-variants';
+import {
+  DEFAULT_WHOLESALE_MIN_ORDER_QTY,
+  getWholesaleUnitPrice,
+  validateWholesaleOrder,
+} from './wholesale-pricing';
+import {
+  calculateWalletCheckoutApplication,
+  computeSequentialOrderWalletBalances,
+} from './wallet-payment';
+import {
+  buildSeedCommissions,
+  SEED_AFFILIATE_LINKS,
+  SEED_CATEGORIES,
+  SEED_CONTACT_MESSAGES,
+  SEED_COUPONS,
+  SEED_HOMEPAGE_BLOCKS,
+  SEED_MLM_LEVELS,
+  SEED_ORDERS,
+  SEED_PAGES,
+  SEED_PAYMENT_GATEWAYS,
+  SEED_PAYOUT_REQUESTS,
+  SEED_PRODUCTS,
+  SEED_SETTINGS,
+  SEED_SLIDES,
+  SEED_USERS,
+  SEED_WALLET_TRANSACTIONS,
+} from './seed';
+import {
+  applyPayoutStatusTransition,
+  formatPayoutMethodLabel,
+  formatPayoutStatusLabel,
+  isDeclinedPayoutStatus,
+  validatePayoutPreference,
+} from './payout-preferences';
+import type {
+  AffiliateAttribution,
+  AffiliateLink,
+  AffiliateStatus,
+  CartItem,
+  Category,
+  CmsPage,
+  CommissionRecord,
+  ContactMessage,
+  Coupon,
+  CurrencyCode,
+  HeroSlide,
+  HomepageBlock,
+  MlmLevel,
+  Order,
+  OrderStatus,
+  PaymentGatewayConfig,
+  PaymentMethod,
+  PayoutMethod,
+  PayoutPreference,
+  PayoutRequest,
+  PayoutSource,
+  PayoutStatus,
+  Product,
+  StoreSettings,
+  User,
+  WalletTransaction,
+} from './types';
+
+const STORAGE_KEY_STATE = 'daratlas_state_v1';
+const STORAGE_KEY_PAYOUT_SEED_V2 = 'daratlas_payout_demo_seeded_v2';
+const STORAGE_KEY_AFFILIATE_LINKS_SEED_V2 = 'daratlas_affiliate_links_demo_seeded_v2';
+const STORAGE_KEY_SESSION = 'daratlas_session_user_id_v1';
+const STORAGE_KEY_CART = 'daratlas_cart_v1';
+const STORAGE_KEY_WHOLESALE_CART = 'daratlas_wholesale_cart_v1';
+const STORAGE_KEY_AFFILIATE = 'daratlas_aff_ref_v1';
+const STORAGE_KEY_THEME = 'daratlas_theme_v1';
+const STORAGE_KEY_CURRENCY = 'daratlas_active_currency_v1';
+const STORAGE_KEY_EXCHANGE_RATES = 'daratlas_exchange_rates_v1';
+const STORAGE_KEY_BRAND_ECOBLUEHER_V1 = 'daratlas_brand_ecoblueher_v1';
+const STORAGE_KEY_CATEGORIES_ECOBLUEHER_V1 = 'daratlas_categories_ecoblueher_v1';
+const STORAGE_KEY_HOMEPAGE_SECTIONS_V2 = 'daratlas_homepage_sections_v2';
+const STORAGE_KEY_CATEGORY_IMAGES_V1 = 'daratlas_category_images_v1';
+const STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V1 = 'daratlas_variable_products_seed_v1';
+const STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V2 = 'daratlas_variable_products_seed_v2';
+const STORAGE_KEY_WHOLESALE_PRICING_V1 = 'daratlas_wholesale_pricing_seed_v1';
+
+interface PersistedState {
+  users: User[];
+  categories: Category[];
+  products: Product[];
+  coupons: Coupon[];
+  orders: Order[];
+  commissions: CommissionRecord[];
+  affiliateLinks: AffiliateLink[];
+  mlmLevels: MlmLevel[];
+  walletTransactions: WalletTransaction[];
+  payoutRequests: PayoutRequest[];
+  slides: HeroSlide[];
+  homepageBlocks: HomepageBlock[];
+  pages: CmsPage[];
+  contactMessages: ContactMessage[];
+  paymentGateways: PaymentGatewayConfig[];
+  settings: StoreSettings;
+}
+
+function getInitialPersistedState(): PersistedState {
+  return {
+    users: SEED_USERS,
+    categories: SEED_CATEGORIES,
+    products: SEED_PRODUCTS,
+    coupons: SEED_COUPONS,
+    orders: SEED_ORDERS,
+    commissions: buildSeedCommissions(),
+    affiliateLinks: SEED_AFFILIATE_LINKS,
+    mlmLevels: SEED_MLM_LEVELS,
+    walletTransactions: SEED_WALLET_TRANSACTIONS,
+    payoutRequests: SEED_PAYOUT_REQUESTS,
+    slides: SEED_SLIDES,
+    homepageBlocks: SEED_HOMEPAGE_BLOCKS,
+    pages: SEED_PAGES,
+    contactMessages: SEED_CONTACT_MESSAGES,
+    paymentGateways: SEED_PAYMENT_GATEWAYS,
+    settings: SEED_SETTINGS,
+  };
+}
+
+export interface PlaceOrderInput {
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  city: string;
+  country: string;
+  line1: string;
+  postalCode: string;
+  paymentMethod: PaymentMethod;
+  useWalletBalance?: boolean;
+  couponCode?: string;
+}
+
+interface AppContextValue {
+  hydrated: boolean;
+  state: PersistedState;
+  currentUser: User | null;
+  cart: CartItem[];
+  cartOpen: boolean;
+  setCartOpen: (open: boolean) => void;
+  wholesaleCart: CartItem[];
+  attribution: AffiliateAttribution | null;
+  currency: CurrencyCode;
+  setCurrency: (c: CurrencyCode) => void;
+  exchangeRates: ExchangeRatesSnapshot;
+  exchangeRatesLoading: boolean;
+  refreshExchangeRates: (force?: boolean) => Promise<void>;
+  darkMode: boolean;
+  toggleDarkMode: () => void;
+  toast: { message: string; type: 'success' | 'error' | 'info' } | null;
+  showToast: (message: string, type?: 'success' | 'error' | 'info') => void;
+  // Auth
+  login: (email: string, password: string) => { ok: boolean; error?: string; user?: User };
+  loginAsDemoUser: (userId: string) => User | null;
+  register: (params: {
+    name: string;
+    email: string;
+    password: string;
+    phone: string;
+    referralCode?: string;
+  }) => { ok: boolean; error?: string; user?: User };
+  logout: () => void;
+  updateProfile: (updates: Partial<Pick<User, 'name' | 'phone' | 'addresses'>>) => void;
+  // Cart
+  addToCart: (productId: string, qty?: number, variationId?: string) => void;
+  updateCartQty: (productId: string, qty: number, variationId?: string) => void;
+  removeFromCart: (productId: string, variationId?: string) => void;
+  clearCart: () => void;
+  // Wholesale Cart & Checkout
+  addToWholesaleCart: (productId: string, qty?: number, variationId?: string) => void;
+  updateWholesaleCartQty: (productId: string, qty: number, variationId?: string) => void;
+  removeFromWholesaleCart: (productId: string, variationId?: string) => void;
+  clearWholesaleCart: () => void;
+  placeWholesaleOrder: (input: PlaceOrderInput) => { ok: boolean; order?: Order; error?: string };
+  // Attribution
+  captureReferralCode: (code: string, landingPath: string) => void;
+  // Checkout & Orders
+  placeOrder: (input: PlaceOrderInput) => { ok: boolean; order?: Order; error?: string };
+  createAdminOrder: (input: CreateAdminOrderInput) => { ok: boolean; order?: Order; error?: string };
+  updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => void;
+  addOrderNote: (orderId: string, text: string) => void;
+  // Catalog CRUD
+  saveProduct: (product: Omit<Product, 'id' | 'createdAt'> & { id?: string }) => Product;
+  importProducts: (
+    productsToUpsert: Product[],
+    summary?: { createdCount: number; updatedCount: number; variationsAttached?: number }
+  ) => { created: number; updated: number };
+  deleteProduct: (productId: string) => void;
+  duplicateProduct: (productId: string) => void;
+  saveCategory: (category: Omit<Category, 'id'> & { id?: string }) => void;
+  deleteCategory: (categoryId: string, reassignToId?: string) => void;
+  // Customers CRUD
+  saveCustomer: (input: SaveCustomerInput) => { ok: boolean; user?: User; error?: string };
+  toggleCustomerStatus: (userId: string) => { ok: boolean; error?: string };
+  deleteCustomer: (userId: string) => { ok: boolean; error?: string };
+  // Affiliate
+  joinAffiliateProgram: () => void;
+  updateAffiliateStatus: (userId: string, status: AffiliateStatus, overrideRate?: number) => void;
+  createAffiliateLink: (params: {
+    targetType: 'home' | 'category' | 'product';
+    targetId?: string;
+  }) => AffiliateLink | null;
+  simulateAffiliateClick: (linkId: string) => void;
+  // MLM
+  saveMlmLevels: (levels: MlmLevel[]) => void;
+  // Payouts
+  requestPayout: (params: {
+    amount: number;
+    method: PayoutMethod;
+    accountDetails: string;
+    source?: PayoutSource;
+  }) => {
+    ok: boolean;
+    error?: string;
+  };
+  updatePayoutStatus: (payoutId: string, status: PayoutStatus) => void;
+  updatePayoutPreference: (
+    userId: string,
+    preference: PayoutPreference
+  ) => { ok: boolean; error?: string };
+  // CMS & Settings
+  saveSlides: (slides: HeroSlide[]) => void;
+  saveHomepageBlocks: (blocks: HomepageBlock[]) => void;
+  savePage: (page: CmsPage) => void;
+  submitContactMessage: (msg: Omit<ContactMessage, 'id' | 'status' | 'createdAt'>) => void;
+  markContactMessageStatus: (id: string, status: ContactMessage['status']) => void;
+  updatePaymentGateway: (gateway: PaymentGatewayConfig) => void;
+  updateSettings: (updates: Partial<StoreSettings>) => void;
+  resetPrototypeData: () => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [hydrated, setHydrated] = useState(false);
+  const [state, setState] = useState<PersistedState>(getInitialPersistedState);
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [wholesaleCart, setWholesaleCart] = useState<CartItem[]>([]);
+  const [attribution, setAttribution] = useState<AffiliateAttribution | null>(null);
+  const [currency, setCurrencyState] = useState<CurrencyCode>('MAD');
+  const [exchangeRates, setExchangeRates] = useState<ExchangeRatesSnapshot>(() =>
+    createFallbackSnapshot('2026-12-03T00:00:00.000Z')
+  );
+  const [exchangeRatesLoading, setExchangeRatesLoading] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    setToast({ message, type });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // Hydrate from localStorage on client mount
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const savedState = localStorage.getItem(STORAGE_KEY_STATE);
+        if (savedState) {
+          const parsed = JSON.parse(savedState) as Partial<PersistedState>;
+          const defaults = getInitialPersistedState();
+          const alreadyMigratedCategories =
+            localStorage.getItem(STORAGE_KEY_CATEGORIES_ECOBLUEHER_V1) === '1';
+
+          let normalizedCategories = ensureDefaultCategory(
+            alreadyMigratedCategories
+              ? (parsed.categories ?? defaults.categories)
+              : defaults.categories
+          );
+
+          const legacyCatMap: Record<string, string> = {
+            'cat-lighting': 'cat-ecoblueher',
+            'cat-apothecary': 'cat-natural-products',
+            'cat-serums': 'cat-natural-products',
+            'cat-candles': 'cat-perfume',
+            'cat-ceramics': 'cat-kitchen',
+            'cat-textiles': 'cat-ecoblueher',
+          };
+
+          const rawProducts = parsed.products ?? defaults.products;
+          const remappedProducts = alreadyMigratedCategories
+            ? rawProducts
+            : rawProducts.map((p) => {
+                const mapped = Array.from(
+                  new Set(p.categoryIds.map((id) => legacyCatMap[id] ?? id))
+                );
+                return { ...p, categoryIds: mapped };
+              });
+
+          const alreadyMigratedHomepageV2 =
+            localStorage.getItem(STORAGE_KEY_HOMEPAGE_SECTIONS_V2) === '1';
+
+          let normalizedProducts = ensureProductCategories(
+            remappedProducts,
+            normalizedCategories
+          );
+          if (!alreadyMigratedHomepageV2) {
+            const existingProductIds = new Set(normalizedProducts.map((p) => p.id));
+            const missingSeedProducts = defaults.products.filter(
+              (p) => !existingProductIds.has(p.id)
+            );
+            normalizedProducts = ensureProductCategories(
+              [...normalizedProducts, ...missingSeedProducts],
+              normalizedCategories
+            );
+          }
+
+          const alreadySeededVariableV1 =
+            localStorage.getItem(STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V1) === '1';
+          if (!alreadySeededVariableV1) {
+            const existingIds = new Set(normalizedProducts.map((p) => p.id));
+            const variableSeeds = defaults.products.filter(
+              (p) => p.productType === 'variable' && !existingIds.has(p.id)
+            );
+            if (variableSeeds.length > 0) {
+              normalizedProducts = ensureProductCategories(
+                [...variableSeeds, ...normalizedProducts],
+                normalizedCategories
+              );
+            }
+            localStorage.setItem(STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V1, '1');
+          }
+
+          const alreadySeededVariableV2 =
+            localStorage.getItem(STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V2) === '1';
+          if (!alreadySeededVariableV2) {
+            const seedById = new Map(defaults.products.map((p) => [p.id, p]));
+            // Upgrade prod-linen-tunic if it still has the older 2-color / 6-variation seed
+            normalizedProducts = normalizedProducts.map((p) => {
+              if (p.id === 'prod-linen-tunic' && (p.variations?.length ?? 0) <= 6) {
+                const upgraded = seedById.get('prod-linen-tunic');
+                if (upgraded) return upgraded;
+              }
+              return p;
+            });
+
+            const existingIds = new Set(normalizedProducts.map((p) => p.id));
+            const newVariableSeeds = defaults.products.filter(
+              (p) => p.productType === 'variable' && !existingIds.has(p.id)
+            );
+            if (newVariableSeeds.length > 0) {
+              normalizedProducts = ensureProductCategories(
+                [...newVariableSeeds, ...normalizedProducts],
+                normalizedCategories
+              );
+            }
+            localStorage.setItem(STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V2, '1');
+          }
+
+          const alreadySeededWholesaleV1 =
+            localStorage.getItem(STORAGE_KEY_WHOLESALE_PRICING_V1) === '1';
+          if (!alreadySeededWholesaleV1) {
+            const seedById = new Map(defaults.products.map((p) => [p.id, p]));
+            normalizedProducts = normalizedProducts.map((p) => {
+              const seedMatch = seedById.get(p.id);
+              if (!seedMatch) return p;
+              const nextVars =
+                p.variations && seedMatch.variations
+                  ? p.variations.map((v) => {
+                      const seedVar = seedMatch.variations?.find((sv) => sv.id === v.id);
+                      return v.wholesalePrice != null
+                        ? v
+                        : { ...v, wholesalePrice: seedVar?.wholesalePrice ?? null };
+                    })
+                  : p.variations;
+              return {
+                ...p,
+                wholesalePrice:
+                  p.wholesalePrice !== undefined ? p.wholesalePrice : (seedMatch.wholesalePrice ?? null),
+                wholesaleMinQty: p.wholesaleMinQty ?? seedMatch.wholesaleMinQty ?? DEFAULT_WHOLESALE_MIN_ORDER_QTY,
+                variations: nextVars,
+              };
+            });
+            localStorage.setItem(STORAGE_KEY_WHOLESALE_PRICING_V1, '1');
+          }
+          const savedPayouts = (parsed.payoutRequests ?? defaults.payoutRequests).map((p) => ({
+            ...p,
+            source: p.source ?? 'affiliate',
+          }));
+          const alreadySeededV2 = localStorage.getItem(STORAGE_KEY_PAYOUT_SEED_V2) === '1';
+
+          // One-time merge of new demo payouts & default user payout preferences for existing localStorage sessions
+          let mergedPayouts = savedPayouts;
+          let mergedUsers = parsed.users ?? defaults.users;
+          if (!alreadySeededV2) {
+            const existingIds = new Set(savedPayouts.map((p) => p.id));
+            const missingDemoPayouts = defaults.payoutRequests.filter((p) => !existingIds.has(p.id));
+            mergedPayouts = [...missingDemoPayouts, ...savedPayouts];
+
+            const seedPrefById = new Map(
+              defaults.users
+                .filter((u) => u.payoutPreference)
+                .map((u) => [u.id, u.payoutPreference!])
+            );
+            mergedUsers = mergedUsers.map((u) =>
+              u.payoutPreference ? u : { ...u, payoutPreference: seedPrefById.get(u.id) }
+            );
+            localStorage.setItem(STORAGE_KEY_PAYOUT_SEED_V2, '1');
+          }
+
+          const alreadySeededLinksV2 =
+            localStorage.getItem(STORAGE_KEY_AFFILIATE_LINKS_SEED_V2) === '1';
+          const savedLinks = parsed.affiliateLinks ?? defaults.affiliateLinks;
+          let mergedLinks = savedLinks;
+          if (!alreadySeededLinksV2) {
+            const existingLinkIds = new Set(savedLinks.map((l) => l.id));
+            const missingDemoLinks = defaults.affiliateLinks.filter(
+              (l) => !existingLinkIds.has(l.id)
+            );
+            mergedLinks = [...savedLinks, ...missingDemoLinks];
+            localStorage.setItem(STORAGE_KEY_AFFILIATE_LINKS_SEED_V2, '1');
+          }
+
+          let mergedSlides = parsed.slides ?? defaults.slides;
+          if (!alreadyMigratedCategories) {
+            normalizedCategories = ensureDefaultCategory(defaults.categories);
+            mergedLinks = mergedLinks.map((link) => {
+              if (link.targetType !== 'category' || !link.targetId) return link;
+              if (link.targetId === 'cat-apothecary') {
+                return {
+                  ...link,
+                  targetId: 'cat-natural-products',
+                  targetLabel: 'Natural & products',
+                  url: link.url.replace('botanical-apothecary', 'natural-and-products'),
+                };
+              }
+              if (link.targetId === 'cat-ceramics') {
+                return {
+                  ...link,
+                  targetId: 'cat-perfume',
+                  targetLabel: 'Perfume',
+                  url: link.url.replace('ceramics-and-objects', 'perfume'),
+                };
+              }
+              return link;
+            });
+            mergedSlides = mergedSlides.map((slide) =>
+              slide.buttonLink.includes('botanical-apothecary')
+                ? {
+                    ...slide,
+                    buttonText: 'Shop Natural Products',
+                    buttonLink: '/shop?category=natural-and-products',
+                  }
+                : slide
+            );
+            localStorage.setItem(STORAGE_KEY_CATEGORIES_ECOBLUEHER_V1, '1');
+          }
+
+          const alreadyMigratedBrand =
+            localStorage.getItem(STORAGE_KEY_BRAND_ECOBLUEHER_V1) === '1';
+          let mergedSettings = { ...defaults.settings, ...(parsed.settings ?? {}) };
+          let mergedPages = parsed.pages ?? defaults.pages;
+          let mergedGateways = parsed.paymentGateways ?? defaults.paymentGateways;
+
+          if (!alreadyMigratedBrand) {
+            if (mergedSettings.storeName === 'Dar Atlas') {
+              mergedSettings = { ...mergedSettings, storeName: 'ecoblueher' };
+            }
+            if (mergedSettings.supportEmail === 'concierge@daratlas.ma') {
+              mergedSettings = { ...mergedSettings, supportEmail: 'concierge@ecoblueher.ma' };
+            }
+            if (mergedSettings.smtpHost === 'smtp.daratlas.ma') {
+              mergedSettings = { ...mergedSettings, smtpHost: 'smtp.ecoblueher.ma' };
+            }
+            if (mergedSettings.smtpFromName === 'Dar Atlas Concierge') {
+              mergedSettings = { ...mergedSettings, smtpFromName: 'ecoblueher Concierge' };
+            }
+            if (mergedSettings.smtpFromEmail === 'orders@daratlas.ma') {
+              mergedSettings = { ...mergedSettings, smtpFromEmail: 'orders@ecoblueher.ma' };
+            }
+            mergedPages = mergedPages.map((pg) => ({
+              ...pg,
+              title: pg.title.replace(/Dar Atlas/g, 'ecoblueher'),
+              content: pg.content.replace(/Dar Atlas/g, 'ecoblueher'),
+            }));
+            mergedGateways = mergedGateways.map((gw) =>
+              gw.details ? { ...gw, details: gw.details.replace(/Dar Atlas/g, 'ecoblueher') } : gw
+            );
+            localStorage.setItem(STORAGE_KEY_BRAND_ECOBLUEHER_V1, '1');
+          }
+
+          const mergedHomepageBlocks = alreadyMigratedHomepageV2
+            ? (parsed.homepageBlocks ?? defaults.homepageBlocks)
+            : defaults.homepageBlocks;
+          if (!alreadyMigratedHomepageV2) {
+            localStorage.setItem(STORAGE_KEY_HOMEPAGE_SECTIONS_V2, '1');
+          }
+
+          const alreadyMigratedCategoryImages =
+            localStorage.getItem(STORAGE_KEY_CATEGORY_IMAGES_V1) === '1';
+          if (!alreadyMigratedCategoryImages) {
+            const seedImageById = new Map(
+              defaults.categories
+                .filter((c) => c.featuredImage)
+                .map((c) => [c.id, c.featuredImage!])
+            );
+            normalizedCategories = normalizedCategories.map((c) =>
+              c.featuredImage ? c : { ...c, featuredImage: seedImageById.get(c.id) }
+            );
+            localStorage.setItem(STORAGE_KEY_CATEGORY_IMAGES_V1, '1');
+          }
+
+          setState({
+            ...defaults,
+            ...parsed,
+            users: mergedUsers,
+            categories: normalizedCategories,
+            products: normalizedProducts,
+            affiliateLinks: mergedLinks,
+            payoutRequests: mergedPayouts,
+            slides: mergedSlides,
+            homepageBlocks: mergedHomepageBlocks,
+            pages: mergedPages,
+            paymentGateways: mergedGateways,
+            settings: mergedSettings,
+          });
+          if (parsed.settings?.currency) {
+            setCurrencyState(parsed.settings.currency);
+          }
+        }
+
+        const savedCurrency = localStorage.getItem(STORAGE_KEY_CURRENCY);
+        if (
+          savedCurrency &&
+          (SUPPORTED_CURRENCIES as readonly string[]).includes(savedCurrency)
+        ) {
+          setCurrencyState(savedCurrency as CurrencyCode);
+        }
+
+        const savedRatesRaw = localStorage.getItem(STORAGE_KEY_EXCHANGE_RATES);
+        if (savedRatesRaw) {
+          const parsedRates = JSON.parse(savedRatesRaw) as Partial<ExchangeRatesSnapshot>;
+          if (parsedRates && parsedRates.rates) {
+            const cleanRates = sanitizeExchangeRates(parsedRates.rates);
+            setActiveExchangeRates(cleanRates);
+            setExchangeRates({
+              base: 'MAD',
+              rates: cleanRates,
+              provider: parsedRates.provider || 'ExchangeRate-API (Free Open Access)',
+              fetchedAt: parsedRates.fetchedAt || new Date().toISOString(),
+              source: parsedRates.source === 'live' ? 'live' : 'fallback',
+            });
+          }
+        }
+
+        const savedSession = localStorage.getItem(STORAGE_KEY_SESSION);
+        if (savedSession) {
+          setSessionUserId(savedSession);
+        }
+
+        const savedCart = localStorage.getItem(STORAGE_KEY_CART);
+        if (savedCart) {
+          setCart(JSON.parse(savedCart) as CartItem[]);
+        }
+
+        const savedWholesaleCart = localStorage.getItem(STORAGE_KEY_WHOLESALE_CART);
+        if (savedWholesaleCart) {
+          setWholesaleCart(JSON.parse(savedWholesaleCart) as CartItem[]);
+        }
+
+        const savedAff = localStorage.getItem(STORAGE_KEY_AFFILIATE);
+        if (savedAff) {
+          const parsedAff = JSON.parse(savedAff) as AffiliateAttribution;
+          if (parsedAff.expiresAt > Date.now()) {
+            setAttribution(parsedAff);
+          } else {
+            localStorage.removeItem(STORAGE_KEY_AFFILIATE);
+          }
+        }
+
+        const savedTheme = localStorage.getItem(STORAGE_KEY_THEME);
+        if (savedTheme === 'dark') {
+          setDarkMode(true);
+          document.documentElement.classList.add('dark');
+        }
+      } catch {
+        // Fallback safely to seed state
+      } finally {
+        setHydrated(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist core state whenever it changes post-hydration
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY_STATE, JSON.stringify(state));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [state, hydrated]);
+
+  // Live cross-tab sync so Admin order status changes immediately alert open Customer Portal tabs
+  useEffect(() => {
+    if (!hydrated) return;
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== STORAGE_KEY_STATE || !event.newValue) return;
+      try {
+        const parsed = JSON.parse(event.newValue) as Partial<PersistedState>;
+        const defaults = getInitialPersistedState();
+        const normalizedCategories = ensureDefaultCategory(
+          parsed.categories ?? defaults.categories
+        );
+        const normalizedProducts = ensureProductCategories(
+          parsed.products ?? defaults.products,
+          normalizedCategories
+        );
+        setState({
+          ...defaults,
+          ...parsed,
+          categories: normalizedCategories,
+          products: normalizedProducts,
+          payoutRequests: (parsed.payoutRequests ?? defaults.payoutRequests).map((p) => ({
+            ...p,
+            source: p.source ?? 'affiliate',
+          })),
+          settings: { ...defaults.settings, ...(parsed.settings ?? {}) },
+        });
+      } catch {
+        // Ignore malformed cross-tab payloads
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY_CART, JSON.stringify(cart));
+    } catch {
+      // Ignore
+    }
+  }, [cart, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY_WHOLESALE_CART, JSON.stringify(wholesaleCart));
+    } catch {
+      // Ignore
+    }
+  }, [wholesaleCart, hydrated]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      if (sessionUserId) {
+        localStorage.setItem(STORAGE_KEY_SESSION, sessionUserId);
+      } else {
+        localStorage.removeItem(STORAGE_KEY_SESSION);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [sessionUserId, hydrated]);
+
+  const currentUser = useMemo(
+    () => state.users.find((u) => u.id === sessionUserId) ?? null,
+    [state.users, sessionUserId]
+  );
+
+  const toggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      if (next) {
+        document.documentElement.classList.add('dark');
+        localStorage.setItem(STORAGE_KEY_THEME, 'dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+        localStorage.setItem(STORAGE_KEY_THEME, 'light');
+      }
+      return next;
+    });
+  }, []);
+
+  const setCurrency = useCallback((c: CurrencyCode) => {
+    setCurrencyState(c);
+    try {
+      localStorage.setItem(STORAGE_KEY_CURRENCY, c);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const refreshExchangeRates = useCallback(
+    async (force = true) => {
+      setExchangeRatesLoading(true);
+      try {
+        const res = await fetch(`/api/exchange-rates${force ? '?refresh=1' : ''}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error('Failed to fetch exchange rates');
+        const data = (await res.json()) as Partial<ExchangeRatesSnapshot>;
+        const cleanRates = sanitizeExchangeRates(data.rates);
+        const snapshot: ExchangeRatesSnapshot = {
+          base: 'MAD',
+          rates: cleanRates,
+          provider: data.provider || 'ExchangeRate-API (Free Open Access)',
+          fetchedAt: data.fetchedAt || new Date().toISOString(),
+          source: data.source === 'live' ? 'live' : 'fallback',
+        };
+        setActiveExchangeRates(cleanRates);
+        setExchangeRates(snapshot);
+        try {
+          localStorage.setItem(STORAGE_KEY_EXCHANGE_RATES, JSON.stringify(snapshot));
+        } catch {
+          // Ignore storage errors
+        }
+        if (force) {
+          showToast(
+            snapshot.source === 'live'
+              ? `Live rates synced: 1 MAD = €${cleanRates.EUR.toFixed(4)} / $${cleanRates.USD.toFixed(4)}`
+              : 'Live rate API unreachable — using reference rates',
+            snapshot.source === 'live' ? 'success' : 'info'
+          );
+        }
+      } catch {
+        if (force) {
+          showToast('Could not reach live exchange rate API — using reference rates', 'info');
+        }
+      } finally {
+        setExchangeRatesLoading(false);
+      }
+    },
+    [showToast]
+  );
+
+  const hasAutoSyncedRatesRef = useRef(false);
+
+  // Auto-fetch live exchange rates once after hydration if cache is missing, fallback, or stale
+  useEffect(() => {
+    if (!hydrated || hasAutoSyncedRatesRef.current) return;
+    hasAutoSyncedRatesRef.current = true;
+    const needsSync =
+      exchangeRates.source !== 'live' || isExchangeRatesStale(exchangeRates.fetchedAt);
+    if (!needsSync) return;
+
+    let active = true;
+    fetch('/api/exchange-rates', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: Partial<ExchangeRatesSnapshot> | null) => {
+        if (!active || !data || !data.rates) return;
+        const cleanRates = sanitizeExchangeRates(data.rates);
+        const snapshot: ExchangeRatesSnapshot = {
+          base: 'MAD',
+          rates: cleanRates,
+          provider: data.provider || 'ExchangeRate-API (Free Open Access)',
+          fetchedAt: data.fetchedAt || new Date().toISOString(),
+          source: data.source === 'live' ? 'live' : 'fallback',
+        };
+        setActiveExchangeRates(cleanRates);
+        setExchangeRates(snapshot);
+        try {
+          localStorage.setItem(STORAGE_KEY_EXCHANGE_RATES, JSON.stringify(snapshot));
+        } catch {
+          // Ignore storage errors
+        }
+      })
+      .catch(() => {
+        // Keep cached or reference fallback rates silently
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [hydrated, exchangeRates.source, exchangeRates.fetchedAt]);
+
+  // Capture ?ref=CODE attribution
+  const captureReferralCode = useCallback(
+    (code: string, landingPath: string) => {
+      if (!code || !state.settings.affiliateEnabled) return;
+      const cleanCode = code.trim().toUpperCase();
+      const affiliate = state.users.find(
+        (u) => u.referralCode.toUpperCase() === cleanCode && u.affiliateStatus === 'approved'
+      );
+      if (!affiliate) return;
+
+      setAttribution((prev) => {
+        const now = Date.now();
+        // Avoid redundant state updates if same code and path already active
+        if (
+          prev &&
+          prev.code === affiliate.referralCode &&
+          prev.landingPath === landingPath &&
+          prev.expiresAt > now
+        ) {
+          return prev;
+        }
+        // First-click check
+        if (
+          state.settings.affiliateAttributionModel === 'first_click' &&
+          prev &&
+          prev.expiresAt > now
+        ) {
+          return prev;
+        }
+
+        const durationMs = Math.max(1, state.settings.affiliateCookieDays) * 24 * 60 * 60 * 1000;
+        const nextAttr: AffiliateAttribution = {
+          code: affiliate.referralCode,
+          affiliateId: affiliate.id,
+          setAt: now,
+          expiresAt: now + durationMs,
+          landingPath,
+        };
+        try {
+          localStorage.setItem(STORAGE_KEY_AFFILIATE, JSON.stringify(nextAttr));
+        } catch {
+          // Ignore
+        }
+        return nextAttr;
+      });
+    },
+    [
+      state.settings.affiliateEnabled,
+      state.settings.affiliateAttributionModel,
+      state.settings.affiliateCookieDays,
+      state.users,
+    ]
+  );
+
+  const login = useCallback(
+    (email: string, password: string) => {
+      const normalized = email.trim().toLowerCase();
+      const user = state.users.find((u) => u.email.toLowerCase() === normalized);
+      if (!user) {
+        return { ok: false, error: 'No account found with this email address.' };
+      }
+      if (user.password !== password) {
+        return { ok: false, error: 'Incorrect password. Use password123 for demo accounts.' };
+      }
+      if (user.status === 'suspended') {
+        return { ok: false, error: 'This account has been suspended.' };
+      }
+      setSessionUserId(user.id);
+      showToast(`Signed in as ${user.name}`);
+      return { ok: true, user };
+    },
+    [state.users, showToast]
+  );
+
+  const loginAsDemoUser = useCallback(
+    (userId: string) => {
+      const user = state.users.find((u) => u.id === userId) ?? null;
+      if (user) {
+        setSessionUserId(user.id);
+        showToast(`Signed in as ${user.name}`);
+      }
+      return user;
+    },
+    [state.users, showToast]
+  );
+
+  const register = useCallback(
+    (params: { name: string; email: string; password: string; phone: string; referralCode?: string }) => {
+      const normalized = params.email.trim().toLowerCase();
+      if (!params.name.trim() || !normalized || params.password.length < 6) {
+        return { ok: false, error: 'Please provide your name, email, and a password of at least 6 characters.' };
+      }
+      if (state.users.some((u) => u.email.toLowerCase() === normalized)) {
+        return { ok: false, error: 'An account with this email already exists.' };
+      }
+
+      let sponsorId: string | null = 'u-admin';
+      if (params.referralCode?.trim()) {
+        const sponsor = state.users.find(
+          (u) => u.referralCode.toUpperCase() === params.referralCode!.trim().toUpperCase()
+        );
+        if (sponsor) {
+          sponsorId = sponsor.id;
+        }
+      } else if (attribution?.affiliateId) {
+        sponsorId = attribution.affiliateId;
+      }
+
+      const prefix = params.name
+        .trim()
+        .split(/\s+/)[0]
+        .replace(/[^a-zA-Z]/g, '')
+        .slice(0, 6)
+        .toUpperCase() || 'USER';
+      const uniqueNum = Math.floor(100 + Math.random() * 899);
+
+      const newUser: User = {
+        id: `u-${Date.now()}`,
+        name: params.name.trim(),
+        email: normalized,
+        password: params.password,
+        phone: params.phone.trim() || '+212 600 00 00 00',
+        role: 'customer',
+        status: 'active',
+        referralCode: `REF-${prefix}${uniqueNum}`,
+        sponsorId,
+        affiliateStatus: state.settings.affiliateAutoApprove ? 'approved' : 'none',
+        walletBalance: 0,
+        createdAt: new Date().toISOString(),
+        addresses: [],
+      };
+
+      setState((prev) => ({ ...prev, users: [...prev.users, newUser] }));
+      setSessionUserId(newUser.id);
+      showToast(`Welcome to ${state.settings.storeName}, ${newUser.name}`);
+      return { ok: true, user: newUser };
+    },
+    [state.users, state.settings.affiliateAutoApprove, state.settings.storeName, attribution, showToast]
+  );
+
+  const logout = useCallback(() => {
+    setSessionUserId(null);
+    showToast('Signed out', 'info');
+  }, [showToast]);
+
+  const updateProfile = useCallback(
+    (updates: Partial<Pick<User, 'name' | 'phone' | 'addresses'>>) => {
+      if (!sessionUserId) return;
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) => (u.id === sessionUserId ? { ...u, ...updates } : u)),
+      }));
+      showToast('Profile updated');
+    },
+    [sessionUserId, showToast]
+  );
+
+  // Cart Actions
+  const addToCart = useCallback(
+    (productId: string, qty = 1, variationId?: string) => {
+      const product = state.products.find((p) => p.id === productId);
+      if (!product) {
+        showToast('Product not found', 'error');
+        return;
+      }
+
+      const isVariable = getProductType(product) === 'variable';
+      let selectedVariation = variationId
+        ? product.variations?.find((v) => v.id === variationId && v.enabled)
+        : undefined;
+      if (isVariable && !selectedVariation) {
+        selectedVariation = product.variations?.find((v) => v.enabled && v.stockQty > 0);
+      }
+
+      const maxStock = selectedVariation ? selectedVariation.stockQty : product.stockQty;
+      if (maxStock <= 0) {
+        showToast('Selected option is out of stock', 'error');
+        return;
+      }
+
+      const resolvedVariationId = selectedVariation?.id;
+      const variationLabel = selectedVariation
+        ? formatVariationLabel(selectedVariation.attributes)
+        : undefined;
+
+      setCart((prev) => {
+        const existing = prev.find(
+          (i) => i.productId === productId && (i.variationId ?? '') === (resolvedVariationId ?? '')
+        );
+        if (existing) {
+          return prev.map((i) =>
+            i.productId === productId && (i.variationId ?? '') === (resolvedVariationId ?? '')
+              ? { ...i, quantity: Math.min(maxStock, i.quantity + qty) }
+              : i
+          );
+        }
+        return [
+          ...prev,
+          {
+            productId,
+            variationId: resolvedVariationId,
+            variationLabel,
+            quantity: Math.min(maxStock, qty),
+          },
+        ];
+      });
+      setCartOpen(true);
+      showToast(
+        variationLabel
+          ? `Added ${product.title} (${variationLabel}) to bag`
+          : `Added ${product.title} to bag`
+      );
+    },
+    [state.products, showToast]
+  );
+
+  const updateCartQty = useCallback((productId: string, qty: number, variationId?: string) => {
+    const matchKey = variationId ?? '';
+    if (qty <= 0) {
+      setCart((prev) =>
+        prev.filter((i) => !(i.productId === productId && (i.variationId ?? '') === matchKey))
+      );
+      return;
+    }
+    setCart((prev) =>
+      prev.map((i) =>
+        i.productId === productId && (i.variationId ?? '') === matchKey
+          ? { ...i, quantity: qty }
+          : i
+      )
+    );
+  }, []);
+
+  const removeFromCart = useCallback((productId: string, variationId?: string) => {
+    const matchKey = variationId ?? '';
+    setCart((prev) =>
+      prev.filter((i) => !(i.productId === productId && (i.variationId ?? '') === matchKey))
+    );
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCart([]);
+  }, []);
+
+  // Wholesale Cart Actions (strictly isolated from public storefront retail bag)
+  const addToWholesaleCart = useCallback(
+    (productId: string, qty = 1, variationId?: string) => {
+      const product = state.products.find((p) => p.id === productId);
+      if (!product) {
+        showToast('Product not found', 'error');
+        return;
+      }
+
+      const isVariable = getProductType(product) === 'variable';
+      let selectedVariation = variationId
+        ? product.variations?.find((v) => v.id === variationId && v.enabled)
+        : undefined;
+      if (isVariable && !selectedVariation) {
+        selectedVariation = product.variations?.find((v) => v.enabled && v.stockQty > 0);
+      }
+
+      const wsPrice = getWholesaleUnitPrice(product, selectedVariation?.id);
+      if (wsPrice === null) {
+        showToast('This product is not configured for wholesale pricing', 'error');
+        return;
+      }
+
+      const maxStock = selectedVariation ? selectedVariation.stockQty : product.stockQty;
+      if (maxStock <= 0) {
+        showToast('Selected option is out of stock', 'error');
+        return;
+      }
+
+      const resolvedVariationId = selectedVariation?.id;
+      const variationLabel = selectedVariation
+        ? formatVariationLabel(selectedVariation.attributes)
+        : undefined;
+
+      setWholesaleCart((prev) => {
+        const existing = prev.find(
+          (i) => i.productId === productId && (i.variationId ?? '') === (resolvedVariationId ?? '')
+        );
+        if (existing) {
+          return prev.map((i) =>
+            i.productId === productId && (i.variationId ?? '') === (resolvedVariationId ?? '')
+              ? { ...i, quantity: Math.min(maxStock, i.quantity + qty) }
+              : i
+          );
+        }
+        return [
+          ...prev,
+          {
+            productId,
+            variationId: resolvedVariationId,
+            variationLabel,
+            quantity: Math.min(maxStock, Math.max(1, qty)),
+          },
+        ];
+      });
+      showToast(
+        variationLabel
+          ? `Added ${qty}× ${product.title} (${variationLabel}) to wholesale order`
+          : `Added ${qty}× ${product.title} to wholesale order`
+      );
+    },
+    [state.products, showToast]
+  );
+
+  const updateWholesaleCartQty = useCallback(
+    (productId: string, qty: number, variationId?: string) => {
+      const matchKey = variationId ?? '';
+      if (qty <= 0) {
+        setWholesaleCart((prev) =>
+          prev.filter((i) => !(i.productId === productId && (i.variationId ?? '') === matchKey))
+        );
+        return;
+      }
+      setWholesaleCart((prev) =>
+        prev.map((i) =>
+          i.productId === productId && (i.variationId ?? '') === matchKey
+            ? { ...i, quantity: qty }
+            : i
+        )
+      );
+    },
+    []
+  );
+
+  const removeFromWholesaleCart = useCallback((productId: string, variationId?: string) => {
+    const matchKey = variationId ?? '';
+    setWholesaleCart((prev) =>
+      prev.filter((i) => !(i.productId === productId && (i.variationId ?? '') === matchKey))
+    );
+  }, []);
+
+  const clearWholesaleCart = useCallback(() => {
+    setWholesaleCart([]);
+  }, []);
+
+  const placeWholesaleOrder = useCallback(
+    (input: PlaceOrderInput) => {
+      const validation = validateWholesaleOrder(
+        wholesaleCart,
+        state.products,
+        DEFAULT_WHOLESALE_MIN_ORDER_QTY
+      );
+      if (!validation.ok) {
+        return { ok: false, error: validation.error };
+      }
+
+      if (
+        !input.customerName.trim() ||
+        !input.customerEmail.trim() ||
+        !input.line1.trim() ||
+        !input.city.trim()
+      ) {
+        return { ok: false, error: 'Please complete all required shipping details.' };
+      }
+
+      const buyerId = currentUser?.id ?? null;
+      const gateway =
+        input.paymentMethod === 'wallet'
+          ? { id: 'wallet' as const, title: 'Wallet Balance', fee: 0, enabled: true }
+          : state.paymentGateways.find((g) => g.id === input.paymentMethod && g.enabled);
+      if (!gateway) {
+        return { ok: false, error: 'Selected payment method is currently unavailable.' };
+      }
+
+      const orderItems = validation.summary.lines.map((line) => ({
+        productId: line.productId,
+        variationId: line.variationId,
+        variationLabel: line.variationLabel,
+        title: line.variationLabel ? `${line.product.title} (${line.variationLabel})` : line.product.title,
+        sku: line.sku,
+        quantity: line.quantity,
+        unitPrice: line.wholesaleUnitPrice,
+        total: line.lineTotal,
+      }));
+
+      const coupon = input.couponCode
+        ? state.coupons.find(
+            (c) => c.code.toUpperCase() === input.couponCode!.trim().toUpperCase() && c.active
+          )
+        : null;
+
+      const baseTotals = calculateOrderTotals({
+        items: orderItems,
+        coupon,
+        flatShippingFee: state.settings.flatShippingFee,
+        freeShippingThreshold: state.settings.freeShippingThreshold,
+        vatRate: state.settings.vatRate,
+        paymentFee: 0,
+      });
+
+      const walletEval = calculateWalletCheckoutApplication({
+        baseOrderTotal: baseTotals.total,
+        gatewayFee: gateway.fee,
+        paymentMethod: input.paymentMethod,
+        useWalletBalance: Boolean(input.useWalletBalance),
+        walletBalance: currentUser?.walletBalance ?? 0,
+        hasAccount: Boolean(buyerId),
+      });
+
+      if (!walletEval.ok) {
+        return { ok: false, error: walletEval.error ?? 'Unable to apply wallet balance.' };
+      }
+
+      const totals = calculateOrderTotals({
+        items: orderItems,
+        coupon,
+        flatShippingFee: state.settings.flatShippingFee,
+        freeShippingThreshold: state.settings.freeShippingThreshold,
+        vatRate: state.settings.vatRate,
+        paymentFee: walletEval.effectivePaymentFee,
+      });
+
+      const effectiveMethod = walletEval.effectivePaymentMethod;
+      const effectiveGatewayTitle =
+        effectiveMethod === 'wallet' ? 'Wallet Balance' : gateway.title;
+
+      const orderId = `ord-ws-${Date.now()}`;
+      const orderNum = `WS-2026-${1006 + state.orders.length}`;
+      const nowIso = new Date().toISOString();
+
+      const status: OrderStatus = effectiveMethod === 'wire' ? 'awaiting_wire' : 'processing';
+      const paymentStatus =
+        effectiveMethod === 'wallet'
+          ? 'paid'
+          : effectiveMethod === 'wire'
+            ? 'awaiting_wire'
+            : effectiveMethod === 'cod'
+              ? 'pending'
+              : 'paid';
+
+      const maxDepth = Math.max(3, ...state.mlmLevels.map((l) => l.level));
+      const sponsorChain = resolveSponsorChain(buyerId, state.users, maxDepth);
+
+      const priorQualifyingCount = countCustomerQualifyingOrders({
+        orders: state.orders,
+        userId: buyerId,
+        customerEmail: input.customerEmail,
+      });
+      const cashbackEval = calculateOrderCashback({
+        subtotal: totals.subtotal,
+        discount: totals.discount,
+        priorQualifyingOrderCount: priorQualifyingCount,
+        settings: state.settings,
+        hasAccount: Boolean(buyerId),
+      });
+      const cashbackStatus: Order['cashbackStatus'] = cashbackEval.eligible
+        ? shouldCreditCashbackImmediately(status)
+          ? 'credited'
+          : 'pending'
+        : undefined;
+
+      const orderNotes = [
+        {
+          id: `note-${Date.now()}`,
+          author: 'System',
+          text:
+            walletEval.walletApplied > 0 && !walletEval.isFullWalletPayment
+              ? `Wholesale order (${validation.summary.totalUnits} total units) placed via ${effectiveGatewayTitle} (${formatMoney(walletEval.walletApplied, 'MAD')} paid from wallet, ${formatMoney(walletEval.amountDue, 'MAD')} remaining).`
+              : `Wholesale order (${validation.summary.totalUnits} total units) placed via ${effectiveGatewayTitle}.`,
+          createdAt: nowIso,
+        },
+      ];
+
+      if (cashbackEval.eligible) {
+        orderNotes.push({
+          id: `note-${Date.now()}-cb`,
+          author: 'System',
+          text: `Cashback reward of ${formatMoney(cashbackEval.cashbackAmount, 'MAD')} (${
+            cashbackEval.cashbackType === 'percentage'
+              ? `${cashbackEval.rateOrAmount}%`
+              : `${cashbackEval.rateOrAmount} MAD fixed`
+          } · Order #${cashbackEval.orderSequence}) ${
+            cashbackStatus === 'credited' ? 'credited to customer wallet' : 'pending payment confirmation'
+          }.`,
+          createdAt: nowIso,
+        });
+      }
+
+      const newOrder: Order = {
+        id: orderId,
+        number: orderNum,
+        orderType: 'wholesale',
+        userId: buyerId,
+        customerName: input.customerName.trim(),
+        customerEmail: input.customerEmail.trim(),
+        customerPhone: input.customerPhone.trim(),
+        status,
+        subtotal: totals.subtotal,
+        discount: totals.discount,
+        couponCode: coupon?.code,
+        shipping: totals.shipping,
+        tax: totals.tax,
+        total: totals.total,
+        currency: 'MAD',
+        paymentMethod: effectiveMethod,
+        paymentStatus,
+        transactionId:
+          effectiveMethod === 'wallet'
+            ? `WLT-${Math.floor(10000000 + Math.random() * 89999999)}`
+            : effectiveMethod === 'paypal'
+              ? `PAYID-${Math.random().toString(36).slice(2, 9).toUpperCase()}`
+              : effectiveMethod === 'youcan_pay'
+                ? `YCP-${Math.floor(10000000 + Math.random() * 89999999)}`
+                : undefined,
+        affiliateId: null,
+        affiliateCode: null,
+        sponsorChainSnapshot: sponsorChain,
+        shippingAddress: {
+          fullName: input.customerName.trim(),
+          phone: input.customerPhone.trim(),
+          city: input.city.trim(),
+          country: input.country.trim() || 'Morocco',
+          line1: input.line1.trim(),
+          postalCode: input.postalCode.trim() || '20000',
+        },
+        items: orderItems,
+        notes: orderNotes,
+        cashbackAmount: cashbackEval.cashbackAmount,
+        cashbackStatus,
+        cashbackType: cashbackEval.eligible ? cashbackEval.cashbackType : undefined,
+        cashbackRateOrAmount: cashbackEval.eligible ? cashbackEval.rateOrAmount : undefined,
+        customerOrderSequence: cashbackEval.orderSequence,
+        walletAmountUsed: walletEval.walletApplied > 0 ? walletEval.walletApplied : undefined,
+        createdAt: nowIso,
+      };
+
+      setState((prev) => {
+        const updatedProducts = prev.products.map((p) => {
+          const matchingItems = orderItems.filter((oi) => oi.productId === p.id);
+          if (matchingItems.length === 0) return p;
+
+          if (getProductType(p) === 'variable' && (p.variations?.length ?? 0) > 0) {
+            const nextVariations = (p.variations ?? []).map((v) => {
+              const orderedVarQty = matchingItems
+                .filter((oi) => oi.variationId === v.id)
+                .reduce((sum, oi) => sum + oi.quantity, 0);
+              if (orderedVarQty === 0) return v;
+              return { ...v, stockQty: Math.max(0, v.stockQty - orderedVarQty) };
+            });
+            return normalizeProductSummaryFields({ ...p, variations: nextVariations });
+          }
+
+          const totalQty = matchingItems.reduce((sum, oi) => sum + oi.quantity, 0);
+          return { ...p, stockQty: Math.max(0, p.stockQty - totalQty) };
+        });
+
+        let updatedUsers = prev.users;
+        const orderWalletTxs: WalletTransaction[] = [];
+        const creditCashbackNow =
+          Boolean(buyerId) && cashbackStatus === 'credited' && cashbackEval.cashbackAmount > 0;
+        const debitWalletNow = Boolean(buyerId) && walletEval.walletApplied > 0;
+
+        if (buyerId && (debitWalletNow || creditCashbackNow)) {
+          updatedUsers = prev.users.map((u) => {
+            if (u.id !== buyerId) return u;
+            const seq = computeSequentialOrderWalletBalances({
+              startingBalance: u.walletBalance,
+              walletDebit: debitWalletNow ? walletEval.walletApplied : 0,
+              cashbackCredit: creditCashbackNow ? cashbackEval.cashbackAmount : 0,
+            });
+            if (debitWalletNow) {
+              orderWalletTxs.push({
+                id: `wt-ord-${orderId}`,
+                userId: u.id,
+                type: 'debit',
+                amount: -walletEval.walletApplied,
+                description: walletEval.isFullWalletPayment
+                  ? `Wholesale order payment — ${orderNum} (Paid in full from wallet)`
+                  : `Wholesale wallet credit applied — ${orderNum}`,
+                referenceId: orderId,
+                balanceAfter: seq.balanceAfterDebit,
+                createdAt: nowIso,
+              });
+            }
+            if (creditCashbackNow) {
+              orderWalletTxs.unshift({
+                id: `wt-cb-${orderId}`,
+                userId: u.id,
+                type: 'credit',
+                amount: cashbackEval.cashbackAmount,
+                description: `Cashback reward — Order ${orderNum} (${
+                  cashbackEval.cashbackType === 'percentage'
+                    ? `${cashbackEval.rateOrAmount}%`
+                    : `${cashbackEval.rateOrAmount} MAD fixed`
+                } · Order #${cashbackEval.orderSequence})`,
+                referenceId: orderId,
+                balanceAfter: seq.finalBalance,
+                createdAt: nowIso,
+              });
+            }
+            return { ...u, walletBalance: seq.finalBalance };
+          });
+        }
+
+        return {
+          ...prev,
+          products: updatedProducts,
+          users: updatedUsers,
+          orders: [newOrder, ...prev.orders],
+          walletTransactions: [...orderWalletTxs, ...prev.walletTransactions],
+        };
+      });
+
+      setWholesaleCart([]);
+      showToast(
+        cashbackStatus === 'credited' && cashbackEval.cashbackAmount > 0
+          ? `Wholesale order ${orderNum} confirmed · +${formatMoney(cashbackEval.cashbackAmount, currency)} cashback credited`
+          : walletEval.isFullWalletPayment
+            ? `Wholesale order ${orderNum} paid with Wallet Balance`
+            : `Wholesale order ${orderNum} confirmed`
+      );
+      return { ok: true, order: newOrder };
+    },
+    [wholesaleCart, state, currentUser, currency, showToast]
+  );
+
+  // Place Order + Live Commission Calculation
+  const placeOrder = useCallback(
+    (input: PlaceOrderInput) => {
+      if (cart.length === 0) {
+        return { ok: false, error: 'Your bag is empty.' };
+      }
+      if (!input.customerName.trim() || !input.customerEmail.trim() || !input.line1.trim() || !input.city.trim()) {
+        return { ok: false, error: 'Please complete all required shipping details.' };
+      }
+
+      const buyerId = currentUser?.id ?? null;
+      const gateway =
+        input.paymentMethod === 'wallet'
+          ? { id: 'wallet' as const, title: 'Wallet Balance', fee: 0, enabled: true }
+          : state.paymentGateways.find((g) => g.id === input.paymentMethod && g.enabled);
+      if (!gateway) {
+        return { ok: false, error: 'Selected payment method is currently unavailable.' };
+      }
+
+      const orderItems = cart
+        .map((ci) => {
+          const prod = state.products.find((p) => p.id === ci.productId);
+          if (!prod) return null;
+          const variation = ci.variationId
+            ? prod.variations?.find((v) => v.id === ci.variationId)
+            : undefined;
+          const unitPrice = variation
+            ? getEffectiveVariationPrice(variation)
+            : getEffectiveProductPrice(prod);
+          const variationLabel =
+            ci.variationLabel || (variation ? formatVariationLabel(variation.attributes) : undefined);
+          return {
+            productId: prod.id,
+            variationId: variation?.id,
+            variationLabel,
+            title: variationLabel ? `${prod.title} (${variationLabel})` : prod.title,
+            sku: variation?.sku || prod.sku,
+            quantity: ci.quantity,
+            unitPrice,
+            total: roundMoney(unitPrice * ci.quantity),
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null);
+
+      const coupon = input.couponCode
+        ? state.coupons.find(
+            (c) => c.code.toUpperCase() === input.couponCode!.trim().toUpperCase() && c.active
+          )
+        : null;
+
+      const baseTotals = calculateOrderTotals({
+        items: orderItems,
+        coupon,
+        flatShippingFee: state.settings.flatShippingFee,
+        freeShippingThreshold: state.settings.freeShippingThreshold,
+        vatRate: state.settings.vatRate,
+        paymentFee: 0,
+      });
+
+      const walletEval = calculateWalletCheckoutApplication({
+        baseOrderTotal: baseTotals.total,
+        gatewayFee: gateway.fee,
+        paymentMethod: input.paymentMethod,
+        useWalletBalance: Boolean(input.useWalletBalance),
+        walletBalance: currentUser?.walletBalance ?? 0,
+        hasAccount: Boolean(buyerId),
+      });
+
+      if (!walletEval.ok) {
+        return { ok: false, error: walletEval.error ?? 'Unable to apply wallet balance.' };
+      }
+
+      const totals = calculateOrderTotals({
+        items: orderItems,
+        coupon,
+        flatShippingFee: state.settings.flatShippingFee,
+        freeShippingThreshold: state.settings.freeShippingThreshold,
+        vatRate: state.settings.vatRate,
+        paymentFee: walletEval.effectivePaymentFee,
+      });
+
+      const effectiveMethod = walletEval.effectivePaymentMethod;
+      const effectiveGatewayTitle =
+        effectiveMethod === 'wallet' ? 'Wallet Balance' : gateway.title;
+
+      const orderId = `ord-${Date.now()}`;
+      const orderNum = `DA-2026-${1006 + state.orders.length}`;
+      const nowIso = new Date().toISOString();
+
+      const status: OrderStatus = effectiveMethod === 'wire' ? 'awaiting_wire' : 'processing';
+
+      const paymentStatus =
+        effectiveMethod === 'wallet'
+          ? 'paid'
+          : effectiveMethod === 'wire'
+            ? 'awaiting_wire'
+            : effectiveMethod === 'cod'
+              ? 'pending'
+              : 'paid';
+
+      const maxDepth = Math.max(3, ...state.mlmLevels.map((l) => l.level));
+      const sponsorChain = resolveSponsorChain(buyerId, state.users, maxDepth);
+
+      const activeAffId =
+        attribution && attribution.expiresAt > Date.now() ? attribution.affiliateId : null;
+      const activeAffCode =
+        attribution && attribution.expiresAt > Date.now() ? attribution.code : null;
+
+      const priorQualifyingCount = countCustomerQualifyingOrders({
+        orders: state.orders,
+        userId: buyerId,
+        customerEmail: input.customerEmail,
+      });
+      const cashbackEval = calculateOrderCashback({
+        subtotal: totals.subtotal,
+        discount: totals.discount,
+        priorQualifyingOrderCount: priorQualifyingCount,
+        settings: state.settings,
+        hasAccount: Boolean(buyerId),
+      });
+      const cashbackStatus: Order['cashbackStatus'] = cashbackEval.eligible
+        ? shouldCreditCashbackImmediately(status)
+          ? 'credited'
+          : 'pending'
+        : undefined;
+
+      const orderNotes = [
+        {
+          id: `note-${Date.now()}`,
+          author: 'System',
+          text:
+            walletEval.walletApplied > 0 && !walletEval.isFullWalletPayment
+              ? `Order placed via ${effectiveGatewayTitle} (${formatMoney(walletEval.walletApplied, 'MAD')} paid from wallet, ${formatMoney(walletEval.amountDue, 'MAD')} remaining).`
+              : `Order placed via ${effectiveGatewayTitle}.`,
+          createdAt: nowIso,
+        },
+      ];
+
+      if (cashbackEval.eligible) {
+        orderNotes.push({
+          id: `note-${Date.now()}-cb`,
+          author: 'System',
+          text: `Cashback reward of ${formatMoney(cashbackEval.cashbackAmount, 'MAD')} (${
+            cashbackEval.cashbackType === 'percentage'
+              ? `${cashbackEval.rateOrAmount}%`
+              : `${cashbackEval.rateOrAmount} MAD fixed`
+          } · Order #${cashbackEval.orderSequence}) ${
+            cashbackStatus === 'credited' ? 'credited to customer wallet' : 'pending payment confirmation'
+          }.`,
+          createdAt: nowIso,
+        });
+      }
+
+      const newOrder: Order = {
+        id: orderId,
+        number: orderNum,
+        userId: buyerId,
+        customerName: input.customerName.trim(),
+        customerEmail: input.customerEmail.trim(),
+        customerPhone: input.customerPhone.trim(),
+        status,
+        subtotal: totals.subtotal,
+        discount: totals.discount,
+        couponCode: coupon?.code,
+        shipping: totals.shipping,
+        tax: totals.tax,
+        total: totals.total,
+        currency: 'MAD',
+        paymentMethod: effectiveMethod,
+        paymentStatus,
+        transactionId:
+          effectiveMethod === 'wallet'
+            ? `WLT-${Math.floor(10000000 + Math.random() * 89999999)}`
+            : effectiveMethod === 'paypal'
+              ? `PAYID-${Math.random().toString(36).slice(2, 9).toUpperCase()}`
+              : effectiveMethod === 'youcan_pay'
+                ? `YCP-${Math.floor(10000000 + Math.random() * 89999999)}`
+                : undefined,
+        affiliateId: activeAffId,
+        affiliateCode: activeAffCode,
+        sponsorChainSnapshot: sponsorChain,
+        shippingAddress: {
+          fullName: input.customerName.trim(),
+          phone: input.customerPhone.trim(),
+          city: input.city.trim(),
+          country: input.country.trim() || 'Morocco',
+          line1: input.line1.trim(),
+          postalCode: input.postalCode.trim() || '20000',
+        },
+        items: orderItems,
+        notes: orderNotes,
+        cashbackAmount: cashbackEval.cashbackAmount,
+        cashbackStatus,
+        cashbackType: cashbackEval.eligible ? cashbackEval.cashbackType : undefined,
+        cashbackRateOrAmount: cashbackEval.eligible ? cashbackEval.rateOrAmount : undefined,
+        customerOrderSequence: cashbackEval.orderSequence,
+        walletAmountUsed: walletEval.walletApplied > 0 ? walletEval.walletApplied : undefined,
+        createdAt: nowIso,
+      };
+
+      const generatedCommissions = calculateOrderCommissions({
+        order: newOrder,
+        users: state.users,
+        products: state.products,
+        mlmLevels: state.mlmLevels,
+        settings: state.settings,
+        createdAt: nowIso,
+      });
+
+      setState((prev) => {
+        // Deduct product & variation stock
+        const updatedProducts = prev.products.map((p) => {
+          const matchingItems = orderItems.filter((oi) => oi.productId === p.id);
+          if (matchingItems.length === 0) return p;
+
+          if (getProductType(p) === 'variable' && (p.variations?.length ?? 0) > 0) {
+            const nextVariations = (p.variations ?? []).map((v) => {
+              const orderedVarQty = matchingItems
+                .filter((oi) => oi.variationId === v.id)
+                .reduce((sum, oi) => sum + oi.quantity, 0);
+              if (orderedVarQty === 0) return v;
+              return { ...v, stockQty: Math.max(0, v.stockQty - orderedVarQty) };
+            });
+            return normalizeProductSummaryFields({ ...p, variations: nextVariations });
+          }
+
+          const totalQty = matchingItems.reduce((sum, oi) => sum + oi.quantity, 0);
+          return { ...p, stockQty: Math.max(0, p.stockQty - totalQty) };
+        });
+
+        // Apply wallet debit (if used) and cashback credit (if eligible 2nd+ order) sequentially
+        let updatedUsers = prev.users;
+        const orderWalletTxs: WalletTransaction[] = [];
+        const creditCashbackNow =
+          Boolean(buyerId) && cashbackStatus === 'credited' && cashbackEval.cashbackAmount > 0;
+        const debitWalletNow = Boolean(buyerId) && walletEval.walletApplied > 0;
+
+        if (buyerId && (debitWalletNow || creditCashbackNow)) {
+          updatedUsers = prev.users.map((u) => {
+            if (u.id !== buyerId) return u;
+            const seq = computeSequentialOrderWalletBalances({
+              startingBalance: u.walletBalance,
+              walletDebit: debitWalletNow ? walletEval.walletApplied : 0,
+              cashbackCredit: creditCashbackNow ? cashbackEval.cashbackAmount : 0,
+            });
+            if (debitWalletNow) {
+              orderWalletTxs.push({
+                id: `wt-ord-${orderId}`,
+                userId: u.id,
+                type: 'debit',
+                amount: -walletEval.walletApplied,
+                description: walletEval.isFullWalletPayment
+                  ? `Order payment — ${orderNum} (Paid in full from wallet)`
+                  : `Wallet credit applied — Order ${orderNum}`,
+                referenceId: orderId,
+                balanceAfter: seq.balanceAfterDebit,
+                createdAt: nowIso,
+              });
+            }
+            if (creditCashbackNow) {
+              orderWalletTxs.unshift({
+                id: `wt-cb-${orderId}`,
+                userId: u.id,
+                type: 'credit',
+                amount: cashbackEval.cashbackAmount,
+                description: `Cashback reward — Order ${orderNum} (${
+                  cashbackEval.cashbackType === 'percentage'
+                    ? `${cashbackEval.rateOrAmount}%`
+                    : `${cashbackEval.rateOrAmount} MAD fixed`
+                } · Order #${cashbackEval.orderSequence})`,
+                referenceId: orderId,
+                balanceAfter: seq.finalBalance,
+                createdAt: nowIso,
+              });
+            }
+            return { ...u, walletBalance: seq.finalBalance };
+          });
+        }
+
+        // Update affiliate link conversions if attributed
+        const updatedLinks = activeAffId
+          ? prev.affiliateLinks.map((link, idx) => {
+              if (link.affiliateId !== activeAffId) return link;
+              // Attribute conversion to first matching link for this affiliate
+              const firstForAff = prev.affiliateLinks.findIndex((l) => l.affiliateId === activeAffId);
+              if (idx !== firstForAff) return link;
+              const affComm = generatedCommissions.find((c) => c.source === 'affiliate')?.amount ?? 0;
+              return {
+                ...link,
+                conversions: link.conversions + 1,
+                revenue: roundMoney(link.revenue + totals.subtotal),
+                commissionEarned: roundMoney(link.commissionEarned + affComm),
+              };
+            })
+          : prev.affiliateLinks;
+
+        return {
+          ...prev,
+          products: updatedProducts,
+          users: updatedUsers,
+          orders: [newOrder, ...prev.orders],
+          commissions: [...generatedCommissions, ...prev.commissions],
+          affiliateLinks: updatedLinks,
+          walletTransactions: [...orderWalletTxs, ...prev.walletTransactions],
+        };
+      });
+
+      setCart([]);
+      showToast(
+        cashbackStatus === 'credited' && cashbackEval.cashbackAmount > 0
+          ? `Order ${orderNum} confirmed · +${formatMoney(cashbackEval.cashbackAmount, currency)} cashback added to wallet`
+          : walletEval.isFullWalletPayment
+            ? `Order ${orderNum} paid with Wallet Balance`
+            : `Order ${orderNum} confirmed`
+      );
+      return { ok: true, order: newOrder };
+    },
+    [cart, state, currentUser, attribution, currency, showToast]
+  );
+
+  const createAdminOrder = useCallback(
+    (input: CreateAdminOrderInput) => {
+      const result = buildAdminAssignedOrder({
+        actor: currentUser,
+        input,
+        users: state.users,
+        products: state.products,
+        coupons: state.coupons,
+        ordersCount: state.orders.length,
+        existingOrders: state.orders,
+        mlmLevels: state.mlmLevels,
+        paymentGateways: state.paymentGateways,
+        affiliateLinks: state.affiliateLinks,
+        settings: state.settings,
+      });
+
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return { ok: false, error: result.error };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        products: result.updatedProducts,
+        users: result.updatedUsers,
+        orders: [result.order, ...prev.orders],
+        commissions: [...result.commissions, ...prev.commissions],
+        affiliateLinks: result.updatedAffiliateLinks,
+        walletTransactions: [...result.walletTransactions, ...prev.walletTransactions],
+      }));
+
+      showToast(`Order ${result.order.number} assigned to ${result.order.customerName}`);
+      return { ok: true, order: result.order };
+    },
+    [currentUser, state, showToast]
+  );
+
+  const updateOrderStatus = useCallback(
+    (orderId: string, status: OrderStatus, note?: string) => {
+      setState((prev) => {
+        const order = prev.orders.find((o) => o.id === orderId);
+        if (!order) return prev;
+        const nowIso = new Date().toISOString();
+
+        const nextPaymentStatus =
+          status === 'completed' || status === 'delivered'
+            ? 'paid'
+            : status === 'refunded'
+              ? 'refunded'
+              : order.paymentStatus;
+
+        let nextCashbackStatus = order.cashbackStatus;
+        let nextWalletRefunded = order.walletRefunded;
+        let updatedCommissions = prev.commissions;
+        let updatedUsers = prev.users;
+        const newWalletTxs: WalletTransaction[] = [];
+
+        if (status === 'refunded' || status === 'cancelled') {
+          const affected = prev.commissions.filter(
+            (c) => c.orderId === orderId && c.status !== 'reversed'
+          );
+          updatedCommissions = reverseOrderCommissions(prev.commissions, orderId);
+
+          for (const comm of affected) {
+            if (comm.status === 'approved') {
+              updatedUsers = updatedUsers.map((u) => {
+                if (u.id !== comm.beneficiaryId) return u;
+                const nextBal = roundMoney(Math.max(0, u.walletBalance - comm.amount));
+                newWalletTxs.push({
+                  id: `wt-rev-${Date.now()}-${comm.id}`,
+                  userId: u.id,
+                  type: 'reversal',
+                  amount: -comm.amount,
+                  description: `Commission reversed for ${status} order ${order.number}`,
+                  referenceId: orderId,
+                  balanceAfter: nextBal,
+                  createdAt: nowIso,
+                });
+                return { ...u, walletBalance: nextBal };
+              });
+            }
+          }
+
+          // Reverse cashback if previously credited or pending
+          if ((order.cashbackAmount ?? 0) > 0 && order.cashbackStatus !== 'reversed') {
+            if (order.cashbackStatus === 'credited' && order.userId) {
+              const cbAmount = order.cashbackAmount!;
+              updatedUsers = updatedUsers.map((u) => {
+                if (u.id !== order.userId) return u;
+                const nextBal = roundMoney(Math.max(0, u.walletBalance - cbAmount));
+                newWalletTxs.push({
+                  id: `wt-cb-rev-${Date.now()}-${orderId}`,
+                  userId: u.id,
+                  type: 'reversal',
+                  amount: -cbAmount,
+                  description: `Cashback reversed for ${status} order ${order.number}`,
+                  referenceId: orderId,
+                  balanceAfter: nextBal,
+                  createdAt: nowIso,
+                });
+                return { ...u, walletBalance: nextBal };
+              });
+            }
+            nextCashbackStatus = 'reversed';
+          }
+
+          // Refund wallet balance used to pay for this order (once only)
+          if ((order.walletAmountUsed ?? 0) > 0 && !order.walletRefunded && order.userId) {
+            const refundAmount = order.walletAmountUsed!;
+            updatedUsers = updatedUsers.map((u) => {
+              if (u.id !== order.userId) return u;
+              const nextBal = roundMoney(u.walletBalance + refundAmount);
+              newWalletTxs.push({
+                id: `wt-wlt-ref-${Date.now()}-${orderId}`,
+                userId: u.id,
+                type: 'credit',
+                amount: refundAmount,
+                description: `Wallet refund — ${status} order ${order.number}`,
+                referenceId: orderId,
+                balanceAfter: nextBal,
+                createdAt: nowIso,
+              });
+              return { ...u, walletBalance: nextBal };
+            });
+            nextWalletRefunded = true;
+          }
+        } else {
+          // Credit pending cashback once payment/order progresses (e.g. wire confirmed)
+          if (
+            shouldCreditCashbackImmediately(status) &&
+            (order.cashbackAmount ?? 0) > 0 &&
+            order.cashbackStatus === 'pending' &&
+            order.userId
+          ) {
+            const cbAmount = order.cashbackAmount!;
+            updatedUsers = updatedUsers.map((u) => {
+              if (u.id !== order.userId) return u;
+              const nextBal = roundMoney(u.walletBalance + cbAmount);
+              newWalletTxs.push({
+                id: `wt-cb-app-${Date.now()}-${orderId}`,
+                userId: u.id,
+                type: 'credit',
+                amount: cbAmount,
+                description: `Cashback reward credited — Order ${order.number} (Order #${order.customerOrderSequence ?? 2})`,
+                referenceId: orderId,
+                balanceAfter: nextBal,
+                createdAt: nowIso,
+              });
+              return { ...u, walletBalance: nextBal };
+            });
+            nextCashbackStatus = 'credited';
+          }
+
+          if (status === 'completed' || status === 'delivered') {
+            const pendingForOrder = prev.commissions.filter(
+              (c) => c.orderId === orderId && c.status === 'pending'
+            );
+            updatedCommissions = prev.commissions.map((c) =>
+              c.orderId === orderId && c.status === 'pending'
+                ? { ...c, status: 'approved', approvedAt: nowIso }
+                : c
+            );
+
+            for (const comm of pendingForOrder) {
+              updatedUsers = updatedUsers.map((u) => {
+                if (u.id !== comm.beneficiaryId) return u;
+                const nextBal = roundMoney(u.walletBalance + comm.amount);
+                newWalletTxs.push({
+                  id: `wt-app-${Date.now()}-${comm.id}`,
+                  userId: u.id,
+                  type: 'credit',
+                  amount: comm.amount,
+                  description: `${comm.source === 'affiliate' ? 'Affiliate' : `Referral Tier ${comm.level}`} commission approved (${order.number})`,
+                  referenceId: orderId,
+                  balanceAfter: nextBal,
+                  createdAt: nowIso,
+                });
+                return { ...u, walletBalance: nextBal };
+              });
+            }
+          }
+        }
+
+        const updatedOrders = prev.orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                status,
+                paymentStatus: nextPaymentStatus,
+                cashbackStatus: nextCashbackStatus,
+                walletRefunded: nextWalletRefunded,
+                notes: note
+                  ? [
+                      ...o.notes,
+                      {
+                        id: `note-${Date.now()}`,
+                        author: currentUser?.name ?? 'Admin',
+                        text: note,
+                        createdAt: nowIso,
+                      },
+                    ]
+                  : o.notes,
+              }
+            : o
+        );
+
+        return {
+          ...prev,
+          orders: updatedOrders,
+          commissions: updatedCommissions,
+          users: updatedUsers,
+          walletTransactions: [...newWalletTxs, ...prev.walletTransactions],
+        };
+      });
+      showToast(`Order status updated to ${status.replace('_', ' ')}`);
+    },
+    [currentUser, showToast]
+  );
+
+  const addOrderNote = useCallback(
+    (orderId: string, text: string) => {
+      if (!text.trim()) return;
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                notes: [
+                  ...o.notes,
+                  {
+                    id: `note-${Date.now()}`,
+                    author: currentUser?.name ?? 'Admin',
+                    text: text.trim(),
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+              }
+            : o
+        ),
+      }));
+      showToast('Note added to order');
+    },
+    [currentUser, showToast]
+  );
+
+  // Catalog CRUD
+  const saveProduct = useCallback(
+    (productInput: Omit<Product, 'id' | 'createdAt'> & { id?: string }) => {
+      const nowIso = new Date().toISOString();
+      const safeCategoryIds =
+        productInput.categoryIds.length > 0 ? productInput.categoryIds : [DEFAULT_CATEGORY_ID];
+      const normalizedInput = normalizeProductSummaryFields({
+        ...productInput,
+        categoryIds: safeCategoryIds,
+      });
+      let saved!: Product;
+      setState((prev) => {
+        if (productInput.id) {
+          const existing = prev.products.find((p) => p.id === productInput.id);
+          saved = {
+            ...normalizedInput,
+            id: productInput.id,
+            createdAt: existing?.createdAt ?? nowIso,
+          };
+          return {
+            ...prev,
+            products: prev.products.map((p) => (p.id === saved.id ? saved : p)),
+          };
+        }
+        saved = {
+          ...normalizedInput,
+          id: `prod-${Date.now()}`,
+          createdAt: nowIso,
+        };
+        return {
+          ...prev,
+          products: [saved, ...prev.products],
+        };
+      });
+      showToast(productInput.id ? 'Product updated' : 'Product published');
+      return saved;
+    },
+    [showToast]
+  );
+
+  const importProducts = useCallback(
+    (
+      productsToUpsert: Product[],
+      summary?: { createdCount: number; updatedCount: number; variationsAttached?: number }
+    ) => {
+      const existingIdsNow = new Set(state.products.map((p) => p.id));
+      const computedUpdated = productsToUpsert.filter((p) => existingIdsNow.has(p.id)).length;
+      const computedCreated = productsToUpsert.length - computedUpdated;
+      const created = summary?.createdCount ?? computedCreated;
+      const updated = summary?.updatedCount ?? computedUpdated;
+      const variationsAttached = summary?.variationsAttached ?? 0;
+
+      setState((prev) => {
+        const existingById = new Map(prev.products.map((p) => [p.id, p]));
+        const nextProducts = [...prev.products];
+        const newlyAdded: Product[] = [];
+
+        for (const incoming of productsToUpsert) {
+          const normalized = normalizeProductSummaryFields({
+            ...incoming,
+            categoryIds:
+              incoming.categoryIds.length > 0 ? incoming.categoryIds : [DEFAULT_CATEGORY_ID],
+          });
+          if (existingById.has(normalized.id)) {
+            const idx = nextProducts.findIndex((p) => p.id === normalized.id);
+            if (idx >= 0) {
+              nextProducts[idx] = normalized;
+            }
+          } else {
+            newlyAdded.push(normalized);
+          }
+        }
+
+        return {
+          ...prev,
+          products: [...newlyAdded, ...nextProducts],
+        };
+      });
+
+      const varSuffix =
+        variationsAttached > 0
+          ? ` (${variationsAttached} ${variationsAttached === 1 ? 'variation' : 'variations'} linked)`
+          : '';
+      showToast(`CSV import complete: ${created} created, ${updated} updated${varSuffix}`);
+      return { created, updated };
+    },
+    [state.products, showToast]
+  );
+
+  const deleteProduct = useCallback(
+    (productId: string) => {
+      setState((prev) => ({
+        ...prev,
+        products: prev.products.filter((p) => p.id !== productId),
+      }));
+      showToast('Product deleted', 'info');
+    },
+    [showToast]
+  );
+
+  const duplicateProduct = useCallback(
+    (productId: string) => {
+      setState((prev) => {
+        const orig = prev.products.find((p) => p.id === productId);
+        if (!orig) return prev;
+        const copy: Product = {
+          ...orig,
+          id: `prod-${Date.now()}`,
+          title: `${orig.title} (Copy)`,
+          slug: `${orig.slug}-copy-${Math.floor(Math.random() * 900 + 100)}`,
+          sku: `${orig.sku}-CPY`,
+          status: 'draft',
+          createdAt: new Date().toISOString(),
+        };
+        return { ...prev, products: [copy, ...prev.products] };
+      });
+      showToast('Product duplicated as draft');
+    },
+    [showToast]
+  );
+
+  const saveCategory = useCallback(
+    (catInput: Omit<Category, 'id'> & { id?: string }) => {
+      const cleanedImage = catInput.featuredImage?.trim() || undefined;
+      const cleanedSeo = sanitizeCategorySeo({
+        metaTitle: catInput.metaTitle,
+        metaDescription: catInput.metaDescription,
+      });
+      setState((prev) => {
+        if (catInput.id) {
+          return {
+            ...prev,
+            categories: prev.categories.map((c) => {
+              if (c.id !== catInput.id) return c;
+              const isSystemDefault = c.id === DEFAULT_CATEGORY_ID || c.isDefault === true;
+              return {
+                ...catInput,
+                id: catInput.id,
+                featuredImage: cleanedImage,
+                metaTitle: cleanedSeo.metaTitle,
+                metaDescription: cleanedSeo.metaDescription,
+                parentId: isSystemDefault ? null : catInput.parentId,
+                isDefault: isSystemDefault ? true : catInput.isDefault,
+              };
+            }),
+          };
+        }
+        return {
+          ...prev,
+          categories: [
+            ...prev.categories,
+            {
+              ...catInput,
+              featuredImage: cleanedImage,
+              metaTitle: cleanedSeo.metaTitle,
+              metaDescription: cleanedSeo.metaDescription,
+              id: `cat-${Date.now()}`,
+            },
+          ],
+        };
+      });
+      showToast(catInput.id ? 'Category updated' : 'Category created');
+    },
+    [showToast]
+  );
+
+  const deleteCategory = useCallback(
+    (categoryId: string, reassignToId?: string) => {
+      const outcome = deleteCategoryWithFallback(state.categories, state.products, categoryId);
+      if (!outcome.deleted) {
+        showToast('Default category cannot be deleted', 'error');
+        return;
+      }
+
+      setState((prev) => {
+        const res = deleteCategoryWithFallback(prev.categories, prev.products, categoryId);
+        if (!res.deleted) return prev;
+        if (reassignToId && reassignToId !== DEFAULT_CATEGORY_ID) {
+          const exists = res.categories.some((c) => c.id === reassignToId);
+          if (exists) {
+            const affectedIds = new Set(
+              prev.products.filter((p) => p.categoryIds.includes(categoryId)).map((p) => p.id)
+            );
+            return {
+              ...prev,
+              categories: res.categories,
+              products: res.products.map((p) =>
+                affectedIds.has(p.id) ? { ...p, categoryIds: [reassignToId] } : p
+              ),
+            };
+          }
+        }
+        return {
+          ...prev,
+          categories: res.categories,
+          products: res.products,
+        };
+      });
+
+      if (outcome.reassignedCount > 0) {
+        showToast(
+          `Category removed · ${outcome.reassignedCount} ${
+            outcome.reassignedCount === 1 ? 'product' : 'products'
+          } moved to Default`,
+          'info'
+        );
+      } else {
+        showToast('Category removed', 'info');
+      }
+    },
+    [state.categories, state.products, showToast]
+  );
+
+  // Customers CRUD
+  const saveCustomer = useCallback(
+    (input: SaveCustomerInput) => {
+      const result = saveCustomerRecord({
+        input,
+        actor: currentUser,
+        users: state.users,
+      });
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return { ok: false, error: result.error };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        users: result.users,
+        walletTransactions: result.walletTransaction
+          ? [result.walletTransaction, ...prev.walletTransactions]
+          : prev.walletTransactions,
+      }));
+
+      showToast(
+        result.isNew
+          ? `Customer "${result.user.name}" created`
+          : `Customer "${result.user.name}" updated`
+      );
+      return { ok: true, user: result.user };
+    },
+    [currentUser, state.users, showToast]
+  );
+
+  const toggleCustomerStatus = useCallback(
+    (userId: string) => {
+      const result = toggleCustomerStatusRecord({
+        targetId: userId,
+        actor: currentUser,
+        users: state.users,
+      });
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return { ok: false, error: result.error };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        users: result.users,
+      }));
+      showToast(
+        result.updatedUser.status === 'suspended'
+          ? `${result.updatedUser.name} suspended`
+          : `${result.updatedUser.name} reactivated`,
+        'info'
+      );
+      return { ok: true };
+    },
+    [currentUser, state.users, showToast]
+  );
+
+  const deleteCustomer = useCallback(
+    (userId: string) => {
+      const result = deleteCustomerSafely({
+        targetId: userId,
+        actor: currentUser,
+        users: state.users,
+      });
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return { ok: false, error: result.error };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        users: result.users,
+      }));
+      showToast(
+        result.relinkedDownlineCount > 0
+          ? `Removed ${result.deletedUser.name} · ${result.relinkedDownlineCount} downline re-linked`
+          : `Removed ${result.deletedUser.name}`,
+        'info'
+      );
+      return { ok: true };
+    },
+    [currentUser, state.users, showToast]
+  );
+
+  // Affiliate Actions
+  const joinAffiliateProgram = useCallback(() => {
+    if (!currentUser) return;
+    const nextStatus: AffiliateStatus = state.settings.affiliateAutoApprove ? 'approved' : 'approved';
+    // In prototype mode, immediately approve so customer can test link generator right away unless pending requested
+    setState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) =>
+        u.id === currentUser.id ? { ...u, affiliateStatus: nextStatus } : u
+      ),
+    }));
+    showToast('You are now an active Affiliate Partner');
+  }, [currentUser, state.settings.affiliateAutoApprove, showToast]);
+
+  const updateAffiliateStatus = useCallback(
+    (userId: string, status: AffiliateStatus, overrideRate?: number) => {
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === userId
+            ? {
+                ...u,
+                affiliateStatus: status,
+                affiliateCommissionOverride:
+                  overrideRate !== undefined ? overrideRate : u.affiliateCommissionOverride,
+              }
+            : u
+        ),
+      }));
+      showToast(`Affiliate status updated to ${status}`);
+    },
+    [showToast]
+  );
+
+  const createAffiliateLink = useCallback(
+    (params: { targetType: 'home' | 'category' | 'product'; targetId?: string }) => {
+      if (!currentUser) return null;
+      let url = `/?ref=${currentUser.referralCode}`;
+      let targetLabel = 'Storefront Homepage';
+
+      if (params.targetType === 'product' && params.targetId) {
+        const prod = state.products.find((p) => p.id === params.targetId);
+        if (prod) {
+          url = `/product/${prod.slug}?ref=${currentUser.referralCode}`;
+          targetLabel = prod.title;
+        }
+      } else if (params.targetType === 'category' && params.targetId) {
+        const cat = state.categories.find((c) => c.id === params.targetId);
+        if (cat) {
+          url = `/shop?category=${cat.slug}&ref=${currentUser.referralCode}`;
+          targetLabel = cat.name;
+        }
+      }
+
+      const shortSlug = Math.random().toString(36).slice(2, 7);
+      const newLink: AffiliateLink = {
+        id: `link-${Date.now()}`,
+        affiliateId: currentUser.id,
+        targetType: params.targetType,
+        targetId: params.targetId,
+        targetLabel,
+        url,
+        shortCode: `r/${currentUser.referralCode.toLowerCase()}-${shortSlug}`,
+        clicks: 0,
+        uniqueVisitors: 0,
+        conversions: 0,
+        revenue: 0,
+        commissionEarned: 0,
+        createdAt: new Date().toISOString(),
+      };
+
+      setState((prev) => ({
+        ...prev,
+        affiliateLinks: [newLink, ...prev.affiliateLinks],
+      }));
+      showToast('Tracking link generated');
+      return newLink;
+    },
+    [currentUser, state.products, state.categories, showToast]
+  );
+
+  const simulateAffiliateClick = useCallback(
+    (linkId: string) => {
+      setState((prev) => ({
+        ...prev,
+        affiliateLinks: prev.affiliateLinks.map((l) =>
+          l.id === linkId
+            ? { ...l, clicks: l.clicks + 1, uniqueVisitors: l.uniqueVisitors + 1 }
+            : l
+        ),
+      }));
+      showToast('Recorded referral click');
+    },
+    [showToast]
+  );
+
+  // MLM Actions
+  const saveMlmLevels = useCallback(
+    (levels: MlmLevel[]) => {
+      const normalized = levels
+        .map((l, i) => ({ ...l, level: i + 1 }))
+        .sort((a, b) => a.level - b.level);
+      setState((prev) => ({ ...prev, mlmLevels: normalized }));
+      showToast('Referral commission tiers saved');
+    },
+    [showToast]
+  );
+
+  // Payout Actions
+  const requestPayout = useCallback(
+    (params: {
+      amount: number;
+      method: PayoutMethod;
+      accountDetails: string;
+      source?: PayoutSource;
+    }) => {
+      if (!currentUser) return { ok: false, error: 'Please sign in first.' };
+      if (params.amount < state.settings.affiliateMinPayout) {
+        return {
+          ok: false,
+          error: `Minimum payout threshold is ${state.settings.affiliateMinPayout} MAD.`,
+        };
+      }
+      if (params.amount > currentUser.walletBalance) {
+        return { ok: false, error: 'Requested amount exceeds available wallet balance.' };
+      }
+      if (!params.accountDetails.trim()) {
+        return { ok: false, error: 'Please provide payout destination details.' };
+      }
+
+      const source: PayoutSource = params.source ?? 'affiliate';
+      const sourceLabel =
+        source === 'mlm'
+          ? 'Referral payout'
+          : source === 'cashback'
+            ? 'Cashback payout'
+            : 'Affiliate payout';
+      const nowIso = new Date().toISOString();
+      const newReq: PayoutRequest = {
+        id: `pay-${Date.now()}`,
+        userId: currentUser.id,
+        userName: currentUser.name,
+        source,
+        amount: roundMoney(params.amount),
+        method: params.method,
+        accountDetails: params.accountDetails.trim(),
+        status: 'pending',
+        createdAt: nowIso,
+      };
+
+      const nextBalance = roundMoney(currentUser.walletBalance - params.amount);
+      const tx: WalletTransaction = {
+        id: `wt-pay-${Date.now()}`,
+        userId: currentUser.id,
+        type: 'payout',
+        amount: -roundMoney(params.amount),
+        description: `${sourceLabel} requested via ${formatPayoutMethodLabel(params.method)}`,
+        referenceId: newReq.id,
+        balanceAfter: nextBalance,
+        createdAt: nowIso,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === currentUser.id ? { ...u, walletBalance: nextBalance } : u
+        ),
+        payoutRequests: [newReq, ...prev.payoutRequests],
+        walletTransactions: [tx, ...prev.walletTransactions],
+      }));
+
+      showToast(`${sourceLabel} request submitted`);
+      return { ok: true };
+    },
+    [currentUser, state.settings.affiliateMinPayout, showToast]
+  );
+
+  const updatePayoutStatus = useCallback(
+    (payoutId: string, status: PayoutStatus) => {
+      setState((prev) => {
+        const res = applyPayoutStatusTransition({
+          payoutId,
+          nextStatus: status,
+          users: prev.users,
+          payoutRequests: prev.payoutRequests,
+          walletTransactions: prev.walletTransactions,
+        });
+        if (!res.changed) return prev;
+        return {
+          ...prev,
+          users: res.users,
+          payoutRequests: res.payoutRequests,
+          walletTransactions: res.walletTransactions,
+        };
+      });
+
+      const label = formatPayoutStatusLabel(status);
+      showToast(
+        isDeclinedPayoutStatus(status)
+          ? `Payout ${label.toLowerCase()} — funds returned to wallet`
+          : `Payout marked as ${label}`,
+        isDeclinedPayoutStatus(status) ? 'info' : 'success'
+      );
+    },
+    [showToast]
+  );
+
+  const updatePayoutPreference = useCallback(
+    (userId: string, preference: PayoutPreference) => {
+      const validation = validatePayoutPreference(preference);
+      if (!validation.ok) {
+        showToast(validation.error, 'error');
+        return { ok: false, error: validation.error };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        users: prev.users.map((u) =>
+          u.id === userId ? { ...u, payoutPreference: validation.normalized } : u
+        ),
+      }));
+      showToast(`Preferred payout method saved (${formatPayoutMethodLabel(validation.normalized.method)})`);
+      return { ok: true };
+    },
+    [showToast]
+  );
+
+  // CMS & Settings
+  const saveSlides = useCallback(
+    (slides: HeroSlide[]) => {
+      setState((prev) => ({ ...prev, slides }));
+      showToast('Homepage slides updated');
+    },
+    [showToast]
+  );
+
+  const saveHomepageBlocks = useCallback(
+    (homepageBlocks: HomepageBlock[]) => {
+      setState((prev) => ({ ...prev, homepageBlocks }));
+      showToast('Homepage layout updated');
+    },
+    [showToast]
+  );
+
+  const savePage = useCallback(
+    (page: CmsPage) => {
+      setState((prev) => ({
+        ...prev,
+        pages: prev.pages.map((p) =>
+          p.id === page.id ? { ...page, updatedAt: new Date().toISOString() } : p
+        ),
+      }));
+      showToast('Page content saved');
+    },
+    [showToast]
+  );
+
+  const submitContactMessage = useCallback(
+    (msg: Omit<ContactMessage, 'id' | 'status' | 'createdAt'>) => {
+      const entry: ContactMessage = {
+        ...msg,
+        id: `msg-${Date.now()}`,
+        status: 'new',
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({ ...prev, contactMessages: [entry, ...prev.contactMessages] }));
+      showToast('Message sent to ecoblueher team');
+    },
+    [showToast]
+  );
+
+  const markContactMessageStatus = useCallback((id: string, status: ContactMessage['status']) => {
+    setState((prev) => ({
+      ...prev,
+      contactMessages: prev.contactMessages.map((m) => (m.id === id ? { ...m, status } : m)),
+    }));
+  }, []);
+
+  const updatePaymentGateway = useCallback(
+    (gateway: PaymentGatewayConfig) => {
+      setState((prev) => ({
+        ...prev,
+        paymentGateways: prev.paymentGateways.map((g) => (g.id === gateway.id ? gateway : g)),
+      }));
+      showToast(`${gateway.title} settings saved`);
+    },
+    [showToast]
+  );
+
+  const updateSettings = useCallback(
+    (updates: Partial<StoreSettings>) => {
+      setState((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, ...updates },
+      }));
+      if (updates.currency) {
+        setCurrencyState(updates.currency);
+        try {
+          localStorage.setItem(STORAGE_KEY_CURRENCY, updates.currency);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      showToast('Settings saved');
+    },
+    [showToast]
+  );
+
+  const resetPrototypeData = useCallback(() => {
+    const fresh = getInitialPersistedState();
+    setState(fresh);
+    setCart([]);
+    setWholesaleCart([]);
+    setAttribution(null);
+    setCurrencyState('MAD');
+    localStorage.removeItem(STORAGE_KEY_STATE);
+    localStorage.removeItem(STORAGE_KEY_CART);
+    localStorage.removeItem(STORAGE_KEY_WHOLESALE_CART);
+    localStorage.removeItem(STORAGE_KEY_AFFILIATE);
+    localStorage.removeItem(STORAGE_KEY_CURRENCY);
+    showToast('Prototype data reset to defaults', 'info');
+  }, [showToast]);
+
+  return (
+    <AppContext.Provider
+      value={{
+        hydrated,
+        state,
+        currentUser,
+        cart,
+        cartOpen,
+        setCartOpen,
+        wholesaleCart,
+        attribution,
+        currency,
+        setCurrency,
+        exchangeRates,
+        exchangeRatesLoading,
+        refreshExchangeRates,
+        darkMode,
+        toggleDarkMode,
+        toast,
+        showToast,
+        login,
+        loginAsDemoUser,
+        register,
+        logout,
+        updateProfile,
+        addToCart,
+        updateCartQty,
+        removeFromCart,
+        clearCart,
+        addToWholesaleCart,
+        updateWholesaleCartQty,
+        removeFromWholesaleCart,
+        clearWholesaleCart,
+        placeWholesaleOrder,
+        captureReferralCode,
+        placeOrder,
+        createAdminOrder,
+        updateOrderStatus,
+        addOrderNote,
+        saveProduct,
+        importProducts,
+        deleteProduct,
+        duplicateProduct,
+        saveCategory,
+        deleteCategory,
+        saveCustomer,
+        toggleCustomerStatus,
+        deleteCustomer,
+        joinAffiliateProgram,
+        updateAffiliateStatus,
+        createAffiliateLink,
+        simulateAffiliateClick,
+        saveMlmLevels,
+        requestPayout,
+        updatePayoutStatus,
+        updatePayoutPreference,
+        saveSlides,
+        saveHomepageBlocks,
+        savePage,
+        submitContactMessage,
+        markContactMessageStatus,
+        updatePaymentGateway,
+        updateSettings,
+        resetPrototypeData,
+      }}
+    >
+      {children}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-50 px-4 py-3 text-sm font-medium rounded-lg shadow-lg border transition-all ${
+            toast.type === 'error'
+              ? 'bg-red-950 text-red-50 border-red-800'
+              : toast.type === 'info'
+                ? 'bg-slate-900 text-slate-50 border-slate-700'
+                : 'bg-teal-900 text-teal-50 border-teal-700'
+          }`}
+        >
+          {toast.message}
+        </div>
+      )}
+    </AppContext.Provider>
+  );
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}
