@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import Markdown from 'react-markdown';
 import { ArrowLeft, Check, Copy, Minus, Plus, Share2 } from 'lucide-react';
 import { StorefrontShell } from '@/components/StorefrontShell';
@@ -17,25 +17,50 @@ import {
 import { formatMoney, getEffectiveProductPrice } from '@/lib/commission-engine';
 import {
   findMatchingVariation,
+  formatVariationLabel,
+  getAttributeOptionAvailability,
   getDefaultVariationSelection,
   getEffectiveVariationPrice,
   getProductPriceSummary,
   getProductType,
+  inferAttributeDisplayType,
+  isLightHexColor,
+  resolveColorHex,
+  selectAttributeWithFallback,
 } from '@/lib/product-variants';
 import { useApp } from '@/lib/store';
 
-export default function ProductDetailPage() {
+function ProductDetailContent() {
   const params = useParams<{ slug: string }>();
+  const searchParams = useSearchParams();
+  const colorParam = searchParams.get('color');
+
+  return (
+    <ProductDetailInner
+      key={`${params.slug}:${colorParam ?? ''}`}
+      slug={params.slug}
+      colorParam={colorParam}
+    />
+  );
+}
+
+function ProductDetailInner({
+  slug,
+  colorParam,
+}: {
+  slug: string;
+  colorParam: string | null;
+}) {
   const { state, currentUser, addToCart, currency, showToast } = useApp();
   const [qty, setQty] = useState(1);
-  const [activeImgIdx, setActiveImgIdx] = useState(0);
+  const [manualImgSrc, setManualImgSrc] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'description' | 'specs'>('description');
   const [copiedLink, setCopiedLink] = useState(false);
   const [selectedAttrsOverride, setSelectedAttrsOverride] = useState<Record<string, string> | null>(
     null
   );
 
-  const product = state.products.find((p) => p.slug === params.slug);
+  const product = state.products.find((p) => p.slug === slug);
 
   const isVariable = product ? getProductType(product) === 'variable' : false;
   const variationAttributes = useMemo(
@@ -46,13 +71,23 @@ export default function ProductDetailPage() {
     [product]
   );
 
-  const defaultSelection = useMemo(
-    () => (product ? getDefaultVariationSelection(product) : {}),
-    [product]
-  );
+  const defaultSelection = useMemo(() => {
+    if (!product || !isVariable) return {};
+    const base = getDefaultVariationSelection(product);
+    if (!colorParam) return base;
+    const colorAttr = variationAttributes.find(
+      (a) => inferAttributeDisplayType(a) === 'color'
+    );
+    if (!colorAttr) return base;
+    const matchedColor = colorAttr.values.find(
+      (v) => v.trim().toLowerCase() === colorParam.trim().toLowerCase()
+    );
+    if (!matchedColor) return base;
+    return selectAttributeWithFallback(product, base, colorAttr.name, matchedColor);
+  }, [product, isVariable, colorParam, variationAttributes]);
 
   const selectedAttributes = useMemo(
-    () => ({ ...defaultSelection, ...(selectedAttrsOverride ?? {}) }),
+    () => (selectedAttrsOverride ? selectedAttrsOverride : defaultSelection),
     [defaultSelection, selectedAttrsOverride]
   );
 
@@ -60,6 +95,17 @@ export default function ProductDetailPage() {
     if (!product || !isVariable) return null;
     return findMatchingVariation(product, selectedAttributes);
   }, [product, isVariable, selectedAttributes]);
+
+  const gallery = useMemo(() => {
+    if (!product) return [];
+    const base =
+      product.galleryImages.length > 0 ? product.galleryImages : [product.featuredImage];
+    const imgs = new Set<string>(base.filter(Boolean));
+    for (const v of product.variations ?? []) {
+      if (v.enabled && v.image) imgs.add(v.image);
+    }
+    return Array.from(imgs);
+  }, [product]);
 
   if (!product) {
     return (
@@ -81,13 +127,15 @@ export default function ProductDetailPage() {
     );
   }
 
-  const gallery =
-    product.galleryImages.length > 0 ? product.galleryImages : [product.featuredImage];
+  const activeImageSrc =
+    manualImgSrc || matchedVariation?.image || gallery[0] || product.featuredImage;
+
   const priceSummary = getProductPriceSummary(product);
   const displaySku = matchedVariation?.sku ?? product.sku;
   const displayStock = isVariable
     ? (matchedVariation?.stockQty ?? 0)
     : product.stockQty;
+  const isLowStock = displayStock > 0 && displayStock <= Math.max(1, product.lowStockThreshold ?? 3);
   const effectivePrice = matchedVariation
     ? getEffectiveVariationPrice(matchedVariation)
     : getEffectiveProductPrice(product);
@@ -116,6 +164,18 @@ export default function ProductDetailPage() {
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const handleSelectOption = (attrName: string, val: string) => {
+    const nextSelection = selectAttributeWithFallback(
+      product,
+      selectedAttributes,
+      attrName,
+      val
+    );
+    setSelectedAttrsOverride(nextSelection);
+    setManualImgSrc(null);
+    setQty(1);
+  };
+
   const canAddToBag = isVariable
     ? Boolean(matchedVariation && matchedVariation.enabled && matchedVariation.stockQty > 0)
     : product.stockQty > 0;
@@ -130,27 +190,32 @@ export default function ProductDetailPage() {
           <div className="lg:col-span-7 space-y-4">
             <div className="aspect-[4/3] w-full rounded-xl overflow-hidden bg-slate-100 border border-slate-200">
               <SafeImage
-                src={matchedVariation?.image || gallery[activeImgIdx] || product.featuredImage}
+                src={activeImageSrc}
                 alt={product.title}
                 className="w-full h-full object-cover"
               />
             </div>
 
             {gallery.length > 1 && (
-              <div className="flex gap-3">
-                {gallery.map((img, i) => (
-                  <button
-                    key={img + i}
-                    type="button"
-                    onClick={() => setActiveImgIdx(i)}
-                    aria-label={`View image ${i + 1}`}
-                    className={`w-24 aspect-[4/3] rounded-md overflow-hidden border cursor-pointer ${
-                      activeImgIdx === i ? 'border-teal-800 ring-1 ring-teal-800' : 'border-slate-200'
-                    }`}
-                  >
-                    <SafeImage src={img} alt="" className="w-full h-full object-cover" />
-                  </button>
-                ))}
+              <div className="flex flex-wrap gap-3">
+                {gallery.map((img, i) => {
+                  const isActive = activeImageSrc === img;
+                  return (
+                    <button
+                      key={img + i}
+                      type="button"
+                      onClick={() => setManualImgSrc(img)}
+                      aria-label={`View image ${i + 1}`}
+                      className={`w-24 aspect-[4/3] rounded-md overflow-hidden border cursor-pointer transition-all ${
+                        isActive
+                          ? 'border-teal-800 ring-1 ring-teal-800'
+                          : 'border-slate-200 hover:border-slate-400'
+                      }`}
+                    >
+                      <SafeImage src={img} alt="" className="w-full h-full object-cover" />
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -164,11 +229,22 @@ export default function ProductDetailPage() {
                 {displaySku}
               </span>
               <span aria-hidden="true">·</span>
-              <span className={displayStock > 0 ? 'text-teal-800 font-medium' : 'text-red-700'}>
+              <span
+                data-testid="product-detail-stock"
+                className={
+                  displayStock <= 0
+                    ? 'text-red-700 font-medium'
+                    : isLowStock
+                      ? 'text-amber-700 font-medium'
+                      : 'text-teal-800 font-medium'
+                }
+              >
                 {isVariable && !matchedVariation
                   ? 'Combination unavailable'
                   : displayStock > 0
-                    ? `${displayStock} in stock`
+                    ? isLowStock
+                      ? `Only ${displayStock} left`
+                      : `${displayStock} in stock`
                     : 'Out of stock'}
               </span>
             </div>
@@ -201,45 +277,121 @@ export default function ProductDetailPage() {
 
             {/* Variable Product Attribute Selectors */}
             {isVariable && variationAttributes.length > 0 && (
-              <div className="mt-6 pt-5 border-t border-slate-100 space-y-4">
+              <div className="mt-6 pt-5 border-t border-slate-100 space-y-5">
                 {variationAttributes.map((attr) => {
                   const activeValue = selectedAttributes[attr.name] ?? '';
+                  const displayType = inferAttributeDisplayType(attr);
+
                   return (
-                    <div key={attr.id} className="space-y-2">
+                    <div key={attr.id} className="space-y-2.5">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-medium text-slate-700">{attr.name}</span>
-                        <span className="font-mono text-slate-500">{activeValue}</span>
+                        <span className="font-mono text-slate-900 font-medium">
+                          {activeValue || 'Select'}
+                        </span>
                       </div>
-                      <div
-                        role="group"
-                        aria-label={`Select ${attr.name}`}
-                        className="flex flex-wrap gap-2"
-                      >
-                        {attr.values.map((val) => {
-                          const isSelected = activeValue === val;
-                          return (
-                            <button
-                              key={val}
-                              type="button"
-                              aria-pressed={isSelected}
-                              onClick={() => {
-                                setSelectedAttrsOverride({
-                                  ...selectedAttributes,
-                                  [attr.name]: val,
-                                });
-                                setQty(1);
-                              }}
-                              className={`px-3.5 py-2 text-xs font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
-                                isSelected
-                                  ? 'border-teal-800 bg-teal-800 text-white'
-                                  : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
-                              }`}
-                            >
-                              {val}
-                            </button>
-                          );
-                        })}
-                      </div>
+
+                      {displayType === 'color' ? (
+                        <div
+                          role="group"
+                          aria-label={`Select ${attr.name}`}
+                          className="flex flex-wrap items-center gap-2.5"
+                        >
+                          {attr.values.map((val) => {
+                            const isSelected = activeValue === val;
+                            const hex = resolveColorHex(val, attr.swatches);
+                            const light = isLightHexColor(hex);
+                            const avail = getAttributeOptionAvailability(
+                              product,
+                              attr.name,
+                              val,
+                              selectedAttributes
+                            );
+                            const totallyOutOfStock = avail.anyComboExists && !avail.anyComboInStock;
+
+                            return (
+                              <button
+                                key={val}
+                                type="button"
+                                aria-label={`${attr.name}: ${val}${totallyOutOfStock ? ' (Out of stock)' : ''}`}
+                                aria-pressed={isSelected}
+                                title={`${val}${totallyOutOfStock ? ' — Out of stock' : ''}`}
+                                onClick={() => handleSelectOption(attr.name, val)}
+                                className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'ring-2 ring-teal-800 ring-offset-2'
+                                    : 'hover:scale-105'
+                                } ${
+                                  light ? 'border border-slate-300' : 'border border-black/15'
+                                } ${totallyOutOfStock ? 'opacity-45' : ''}`}
+                                style={{ backgroundColor: hex }}
+                              >
+                                {isSelected && (
+                                  <Check
+                                    className={`w-4 h-4 ${
+                                      light ? 'text-slate-900' : 'text-white'
+                                    }`}
+                                    strokeWidth={2.5}
+                                  />
+                                )}
+                                {totallyOutOfStock && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="pointer-events-none absolute inset-0 flex items-center justify-center"
+                                  >
+                                    <span className="w-8 h-[1.5px] bg-slate-900/70 -rotate-45 block" />
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div
+                          role="group"
+                          aria-label={`Select ${attr.name}`}
+                          className="flex flex-wrap gap-2"
+                        >
+                          {attr.values.map((val) => {
+                            const isSelected = activeValue === val;
+                            const avail = getAttributeOptionAvailability(
+                              product,
+                              attr.name,
+                              val,
+                              selectedAttributes
+                            );
+                            const comboOutOfStock = avail.exists && !avail.inStock;
+                            const comboMissing = !avail.exists;
+
+                            return (
+                              <button
+                                key={val}
+                                type="button"
+                                aria-label={`${attr.name}: ${val}${
+                                  comboOutOfStock
+                                    ? ' (Out of stock)'
+                                    : comboMissing
+                                      ? ' (Switch variant)'
+                                      : ''
+                                }`}
+                                aria-pressed={isSelected}
+                                onClick={() => handleSelectOption(attr.name, val)}
+                                className={`min-w-[2.75rem] px-3.5 py-2 text-xs font-medium rounded-md border transition-colors cursor-pointer whitespace-nowrap ${
+                                  isSelected
+                                    ? 'border-teal-800 bg-teal-800 text-white'
+                                    : comboOutOfStock
+                                      ? 'border-slate-200 bg-slate-50 text-slate-400 line-through hover:border-slate-300'
+                                      : comboMissing
+                                        ? 'border-dashed border-slate-300 bg-white text-slate-500 hover:border-slate-500'
+                                        : 'border-slate-200 bg-white text-slate-800 hover:border-slate-400'
+                                }`}
+                              >
+                                {val}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -272,7 +424,7 @@ export default function ProductDetailPage() {
                 type="button"
                 disabled={!canAddToBag}
                 onClick={() => addToCart(product.id, qty, matchedVariation?.id)}
-                className="flex-1 px-6 py-3 text-sm font-semibold text-white bg-teal-800 hover:bg-teal-900 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
+                className="flex-1 px-6 py-3 text-sm font-semibold text-white bg-teal-800 hover:bg-teal-900 disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors cursor-pointer"
               >
                 {canAddToBag
                   ? 'Add to Shopping Bag'
@@ -346,17 +498,29 @@ export default function ProductDetailPage() {
                 </div>
               ) : (
                 <dl className="mt-4 space-y-2.5 text-sm">
-                  <div className="flex justify-between">
+                  {matchedVariation && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-slate-500">Selected Variant</dt>
+                      <dd className="font-mono text-slate-900 text-right">
+                        {formatVariationLabel(matchedVariation.attributes)}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-slate-500">SKU</dt>
+                    <dd className="font-mono text-slate-900">{displaySku}</dd>
+                  </div>
+                  <div className="flex justify-between gap-4">
                     <dt className="text-slate-500">Dimensions</dt>
                     <dd className="font-mono text-slate-900">{product.dimensions}</dd>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-4">
                     <dt className="text-slate-500">Weight</dt>
                     <dd className="font-mono text-slate-900">{product.weightKg} kg</dd>
                   </div>
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-4">
                     <dt className="text-slate-500">Payment Methods</dt>
-                    <dd className="text-slate-900">COD, Wire, YouCan Pay, PayPal</dd>
+                    <dd className="text-slate-900">COD, Wire, YouCan Pay, PayPal, Wallet</dd>
                   </div>
                 </dl>
               )}
@@ -387,5 +551,21 @@ export default function ProductDetailPage() {
         )}
       </div>
     </StorefrontShell>
+  );
+}
+
+export default function ProductDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <StorefrontShell>
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-sm text-slate-500">
+            Loading product details…
+          </div>
+        </StorefrontShell>
+      }
+    >
+      <ProductDetailContent />
+    </Suspense>
   );
 }

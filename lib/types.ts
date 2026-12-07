@@ -113,11 +113,15 @@ export interface Category {
 
 export type ProductType = 'simple' | 'variable';
 
+export type ProductAttributeDisplayType = 'color' | 'size' | 'select';
+
 export interface ProductAttribute {
   id: string;
   name: string;
   values: string[];
   usedForVariations: boolean;
+  displayType?: ProductAttributeDisplayType;
+  swatches?: Record<string, string>;
 }
 
 export interface ProductVariation {

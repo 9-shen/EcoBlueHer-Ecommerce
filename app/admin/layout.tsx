@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import {
   Banknote,
   BarChart3,
+  Code2,
   Coins,
   CreditCard,
   ExternalLink,
@@ -47,6 +48,7 @@ const ADMIN_NAV = [
   { href: '/admin/cms', label: 'CMS & Appearance', icon: LayoutTemplate },
   { href: '/admin/reports', label: 'Reports', icon: BarChart3 },
   { href: '/admin/settings', label: 'Settings', icon: Settings },
+  { href: '/admin/dev-space', label: 'Dev Space', icon: Code2 },
 ];
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {

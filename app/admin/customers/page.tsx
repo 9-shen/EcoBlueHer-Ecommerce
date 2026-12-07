@@ -4,6 +4,7 @@ import {
   queryAdminCustomers,
   type AdminCustomersQueryParams,
 } from '@/lib/customer-table-query';
+import { sanitizeUsersForTransport } from '@/lib/security-utils';
 import { SEED_ORDERS, SEED_USERS } from '@/lib/seed';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +30,11 @@ export default async function AdminCustomersPage({
     status: firstString(sp.status) ?? 'all',
   };
 
-  const initialSsrResult = queryAdminCustomers(SEED_USERS, SEED_ORDERS, initialParams);
+  const initialSsrResult = queryAdminCustomers(
+    sanitizeUsersForTransport(SEED_USERS),
+    SEED_ORDERS,
+    initialParams
+  );
 
   return (
     <AdminCustomersTable

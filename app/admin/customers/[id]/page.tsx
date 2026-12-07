@@ -17,6 +17,7 @@ import {
   SEED_USERS,
   SEED_WALLET_TRANSACTIONS,
 } from '@/lib/seed';
+import { sanitizeUsersForTransport } from '@/lib/security-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +57,7 @@ export default async function AdminCustomerDetailPage({
   // True Server-Side Rendering (SSR) of the initial dossier & paginated table slice
   const initialSsrDossier = buildCustomerDossier({
     userId: id,
-    users: SEED_USERS,
+    users: sanitizeUsersForTransport(SEED_USERS),
     orders: SEED_ORDERS,
     commissions: buildSeedCommissions(),
     affiliateLinks: SEED_AFFILIATE_LINKS,

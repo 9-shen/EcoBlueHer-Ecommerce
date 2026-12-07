@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { ArrowRight, AlertTriangle } from 'lucide-react';
+import { OrderStatusChart } from '@/components/admin/OrderStatusChart';
 import { formatMoney } from '@/lib/commission-engine';
 import { useApp } from '@/lib/store';
 
@@ -115,6 +116,9 @@ export default function AdminDashboardPage() {
           </p>
         </div>
       </div>
+
+      {/* Orders by Status Distribution (Last 30 Days) */}
+      <OrderStatusChart orders={state.orders} currency={currency} days={30} />
 
       {/* Revenue Breakdown + Action Queue */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

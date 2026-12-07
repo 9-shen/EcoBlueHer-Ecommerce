@@ -16,6 +16,7 @@ import {
   SEED_USERS,
   SEED_WALLET_TRANSACTIONS,
 } from '@/lib/seed';
+import { sanitizeUsersForTransport } from '@/lib/security-utils';
 import type {
   AffiliateLink,
   CommissionRecord,
@@ -72,7 +73,8 @@ function runServerQuery(
   query: TableQueryParams,
   dataset?: ServerDatasetPayload
 ) {
-  const users = Array.isArray(dataset?.users) ? dataset.users : SEED_USERS;
+  const rawUsers = Array.isArray(dataset?.users) ? dataset.users : SEED_USERS;
+  const users = sanitizeUsersForTransport(rawUsers);
   const orders = Array.isArray(dataset?.orders) ? dataset.orders : SEED_ORDERS;
   const commissions = Array.isArray(dataset?.commissions)
     ? dataset.commissions

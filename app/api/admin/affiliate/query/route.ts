@@ -14,6 +14,7 @@ import {
   SEED_SETTINGS,
   SEED_USERS,
 } from '@/lib/seed';
+import { sanitizeUsersForTransport } from '@/lib/security-utils';
 import type {
   AffiliateLink,
   CommissionRecord,
@@ -37,7 +38,8 @@ function runAffiliateQuery(
   linksQuery: AffiliateLinksQueryParams,
   dataset?: AffiliateDatasetPayload
 ) {
-  const users = Array.isArray(dataset?.users) ? dataset.users : SEED_USERS;
+  const rawUsers = Array.isArray(dataset?.users) ? dataset.users : SEED_USERS;
+  const users = sanitizeUsersForTransport(rawUsers);
   const affiliateLinks = Array.isArray(dataset?.affiliateLinks)
     ? dataset.affiliateLinks
     : SEED_AFFILIATE_LINKS;

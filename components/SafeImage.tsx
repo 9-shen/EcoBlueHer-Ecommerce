@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import { Package } from 'lucide-react';
+import { isSafeNextImageSrc } from '@/lib/security-utils';
 
 interface SafeImageProps {
   src: string;
@@ -12,9 +13,11 @@ interface SafeImageProps {
 }
 
 export function SafeImage({ src, alt, className = '', fallbackLabel }: SafeImageProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const cleanSrc = src?.trim() ?? '';
+  const failed = failedSrc === cleanSrc;
 
-  if (!src || failed) {
+  if (!cleanSrc || failed || !isSafeNextImageSrc(cleanSrc)) {
     return (
       <div
         className={`flex flex-col items-center justify-center bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500 p-6 text-center ${className}`}
@@ -31,12 +34,12 @@ export function SafeImage({ src, alt, className = '', fallbackLabel }: SafeImage
 
   return (
     <Image
-      src={src}
+      src={cleanSrc}
       alt={alt}
       width={1200}
       height={900}
       referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(cleanSrc)}
       className={className}
     />
   );

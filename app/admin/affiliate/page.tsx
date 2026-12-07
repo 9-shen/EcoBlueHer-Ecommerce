@@ -15,6 +15,7 @@ import {
   SEED_SETTINGS,
   SEED_USERS,
 } from '@/lib/seed';
+import { sanitizeUsersForTransport } from '@/lib/security-utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,9 +47,10 @@ export default async function AdminAffiliatePage({
   };
 
   const commissions = buildSeedCommissions();
+  const safeUsers = sanitizeUsersForTransport(SEED_USERS);
 
   const initialSsrStats = calculateAffiliateProgramStats({
-    users: SEED_USERS,
+    users: safeUsers,
     affiliateLinks: SEED_AFFILIATE_LINKS,
     commissions,
     payoutRequests: SEED_PAYOUT_REQUESTS,
@@ -56,7 +58,7 @@ export default async function AdminAffiliatePage({
   });
 
   const initialSsrPartners = queryAffiliatePartners(
-    SEED_USERS,
+    safeUsers,
     SEED_AFFILIATE_LINKS,
     commissions,
     SEED_SETTINGS,
@@ -65,7 +67,7 @@ export default async function AdminAffiliatePage({
 
   const initialSsrLinks = queryAffiliateTrackingLinks(
     SEED_AFFILIATE_LINKS,
-    SEED_USERS,
+    safeUsers,
     initialLinksParams
   );
 

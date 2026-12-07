@@ -997,8 +997,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       let selectedVariation = variationId
         ? product.variations?.find((v) => v.id === variationId && v.enabled)
         : undefined;
-      if (isVariable && !selectedVariation) {
+      if (isVariable && !variationId) {
         selectedVariation = product.variations?.find((v) => v.enabled && v.stockQty > 0);
+      }
+
+      if (isVariable && !selectedVariation) {
+        showToast('Selected option is out of stock', 'error');
+        return;
       }
 
       const maxStock = selectedVariation ? selectedVariation.stockQty : product.stockQty;
@@ -1007,6 +1012,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      const safeQty = Math.max(1, Math.floor(qty));
       const resolvedVariationId = selectedVariation?.id;
       const variationLabel = selectedVariation
         ? formatVariationLabel(selectedVariation.attributes)
@@ -1019,7 +1025,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (existing) {
           return prev.map((i) =>
             i.productId === productId && (i.variationId ?? '') === (resolvedVariationId ?? '')
-              ? { ...i, quantity: Math.min(maxStock, i.quantity + qty) }
+              ? { ...i, quantity: Math.min(maxStock, i.quantity + safeQty) }
               : i
           );
         }
@@ -1029,7 +1035,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             productId,
             variationId: resolvedVariationId,
             variationLabel,
-            quantity: Math.min(maxStock, qty),
+            quantity: Math.min(maxStock, safeQty),
           },
         ];
       });
@@ -1043,22 +1049,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [state.products, showToast]
   );
 
-  const updateCartQty = useCallback((productId: string, qty: number, variationId?: string) => {
-    const matchKey = variationId ?? '';
-    if (qty <= 0) {
+  const updateCartQty = useCallback(
+    (productId: string, qty: number, variationId?: string) => {
+      const matchKey = variationId ?? '';
+      if (qty <= 0) {
+        setCart((prev) =>
+          prev.filter((i) => !(i.productId === productId && (i.variationId ?? '') === matchKey))
+        );
+        return;
+      }
+
+      const product = state.products.find((p) => p.id === productId);
+      const selectedVariation =
+        product && variationId
+          ? product.variations?.find((v) => v.id === variationId && v.enabled)
+          : undefined;
+      const maxStock = product
+        ? selectedVariation
+          ? selectedVariation.stockQty
+          : getProductType(product) === 'variable'
+            ? 0
+            : product.stockQty
+        : qty;
+
+      const clampedQty = Math.min(Math.max(1, Math.floor(qty)), Math.max(0, maxStock));
+      if (clampedQty <= 0) {
+        showToast('Selected option is out of stock', 'error');
+        setCart((prev) =>
+          prev.filter((i) => !(i.productId === productId && (i.variationId ?? '') === matchKey))
+        );
+        return;
+      }
+      if (qty > maxStock) {
+        showToast(`Only ${maxStock} left in stock`, 'info');
+      }
+
       setCart((prev) =>
-        prev.filter((i) => !(i.productId === productId && (i.variationId ?? '') === matchKey))
+        prev.map((i) =>
+          i.productId === productId && (i.variationId ?? '') === matchKey
+            ? { ...i, quantity: clampedQty }
+            : i
+        )
       );
-      return;
-    }
-    setCart((prev) =>
-      prev.map((i) =>
-        i.productId === productId && (i.variationId ?? '') === matchKey
-          ? { ...i, quantity: qty }
-          : i
-      )
-    );
-  }, []);
+    },
+    [state.products, showToast]
+  );
 
   const removeFromCart = useCallback((productId: string, variationId?: string) => {
     const matchKey = variationId ?? '';
@@ -1084,8 +1119,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       let selectedVariation = variationId
         ? product.variations?.find((v) => v.id === variationId && v.enabled)
         : undefined;
-      if (isVariable && !selectedVariation) {
+      if (isVariable && !variationId) {
         selectedVariation = product.variations?.find((v) => v.enabled && v.stockQty > 0);
+      }
+
+      if (isVariable && !selectedVariation) {
+        showToast('Selected option is out of stock', 'error');
+        return;
       }
 
       const wsPrice = getWholesaleUnitPrice(product, selectedVariation?.id);
@@ -1100,6 +1140,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      const safeQty = Math.max(1, Math.floor(qty));
       const resolvedVariationId = selectedVariation?.id;
       const variationLabel = selectedVariation
         ? formatVariationLabel(selectedVariation.attributes)
@@ -1112,7 +1153,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (existing) {
           return prev.map((i) =>
             i.productId === productId && (i.variationId ?? '') === (resolvedVariationId ?? '')
-              ? { ...i, quantity: Math.min(maxStock, i.quantity + qty) }
+              ? { ...i, quantity: Math.min(maxStock, i.quantity + safeQty) }
               : i
           );
         }
@@ -1122,14 +1163,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             productId,
             variationId: resolvedVariationId,
             variationLabel,
-            quantity: Math.min(maxStock, Math.max(1, qty)),
+            quantity: Math.min(maxStock, safeQty),
           },
         ];
       });
       showToast(
         variationLabel
-          ? `Added ${qty}× ${product.title} (${variationLabel}) to wholesale order`
-          : `Added ${qty}× ${product.title} to wholesale order`
+          ? `Added ${safeQty}× ${product.title} (${variationLabel}) to wholesale order`
+          : `Added ${safeQty}× ${product.title} to wholesale order`
       );
     },
     [state.products, showToast]
@@ -1144,15 +1185,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         );
         return;
       }
+
+      const product = state.products.find((p) => p.id === productId);
+      const selectedVariation =
+        product && variationId
+          ? product.variations?.find((v) => v.id === variationId && v.enabled)
+          : undefined;
+      const maxStock = product
+        ? selectedVariation
+          ? selectedVariation.stockQty
+          : getProductType(product) === 'variable'
+            ? 0
+            : product.stockQty
+        : qty;
+
+      const clampedQty = Math.min(Math.max(1, Math.floor(qty)), Math.max(0, maxStock));
+      if (clampedQty <= 0) {
+        showToast('Selected option is out of stock', 'error');
+        setWholesaleCart((prev) =>
+          prev.filter((i) => !(i.productId === productId && (i.variationId ?? '') === matchKey))
+        );
+        return;
+      }
+      if (qty > maxStock) {
+        showToast(`Only ${maxStock} left in stock`, 'info');
+      }
+
       setWholesaleCart((prev) =>
         prev.map((i) =>
           i.productId === productId && (i.variationId ?? '') === matchKey
-            ? { ...i, quantity: qty }
+            ? { ...i, quantity: clampedQty }
             : i
         )
       );
     },
-    []
+    [state.products, showToast]
   );
 
   const removeFromWholesaleCart = useCallback((productId: string, variationId?: string) => {
