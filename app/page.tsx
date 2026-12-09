@@ -34,9 +34,9 @@ export default function HomePage() {
             <section
               key={block.id}
               data-testid={`homepage-section-${block.id}`}
-              className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-6"
+              className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 pt-7 pb-6"
             >
-              <div className="relative rounded-xl overflow-hidden bg-slate-900 aspect-[16/9] max-h-[560px] w-full">
+              <div className="relative rounded-xl overflow-hidden bg-slate-900 h-[440px] sm:h-[520px] lg:h-[580px] w-full">
                 <SafeImage
                   src={currentSlide.image}
                   alt={currentSlide.title}
@@ -121,7 +121,7 @@ export default function HomePage() {
             <section
               key={block.id}
               data-testid={`homepage-section-${block.id}`}
-              className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14"
+              className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-14"
             >
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-8 border-b border-slate-200">
                 <div>
@@ -139,7 +139,7 @@ export default function HomePage() {
                 </Link>
               </div>
 
-              <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">
+              <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 lg:gap-7">
                 {items.map((product) => (
                   <ProductCard key={product.id} product={product} />
                 ))}
@@ -153,7 +153,7 @@ export default function HomePage() {
           return (
             <section
               key={block.id}
-              className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 border-t border-slate-200"
+              className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-16 border-t border-slate-200"
             >
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
                 <div className="lg:col-span-5">

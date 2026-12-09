@@ -142,7 +142,7 @@ function CategoriesContent() {
   }, [displayCategories, publishedProducts, activeCategory, search]);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+    <div className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-10">
       <BreadcrumbTrail items={breadcrumbs} className="mb-6" />
 
       <div className="pb-8 border-b border-slate-200 flex flex-col md:flex-row md:items-end justify-between gap-6">
@@ -254,7 +254,7 @@ function CategoriesContent() {
           )}
         </div>
       ) : (
-        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5 gap-6">
           {categoryCards.map(
             ({ category, productCount, directSubCount, parentPath, previewImage }, idx) => (
               <div
@@ -352,7 +352,7 @@ export default function AllCategoriesPage() {
     <StorefrontShell>
       <Suspense
         fallback={
-          <div className="max-w-7xl mx-auto px-6 py-16 text-sm text-slate-500">
+          <div className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-16 text-sm text-slate-500">
             Loading categories...
           </div>
         }

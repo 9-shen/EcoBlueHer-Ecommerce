@@ -30,7 +30,7 @@ export default function ContactPage() {
 
   return (
     <StorefrontShell>
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
+      <div className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-14">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12">
           <div className="lg:col-span-5">
             <h1 className="font-display text-3xl font-medium text-slate-900">Contact Studio</h1>

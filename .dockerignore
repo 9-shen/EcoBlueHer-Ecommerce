@@ -1,0 +1,30 @@
+# Dependencies and build outputs
+node_modules
+.next
+out
+coverage
+tsconfig.tsbuildinfo
+
+# Environment and local secrets (configure env vars in Coolify UI instead)
+.env
+.env.*
+!.env.example
+
+# VCS, IDE, logs, and container artifacts
+.git
+.gitignore
+.DS_Store
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.vscode
+.idea
+
+# Local verification and AI Studio artifacts
+.playwright-cli
+.aistudio
+
+# Unit tests
+**/*.test.ts
+**/*.test.tsx

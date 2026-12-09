@@ -46,7 +46,7 @@ export function FlashSalesSection({ block }: FlashSalesSectionProps) {
   return (
     <section
       data-testid={`homepage-section-${block.id}`}
-      className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12"
+      className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-12"
     >
       <div className="rounded-xl bg-slate-950 text-white px-6 py-10 sm:px-10 sm:py-12 border border-slate-800">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 border-b border-slate-800">

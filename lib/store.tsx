@@ -126,6 +126,7 @@ const STORAGE_KEY_CATEGORY_IMAGES_V1 = 'daratlas_category_images_v1';
 const STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V1 = 'daratlas_variable_products_seed_v1';
 const STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V2 = 'daratlas_variable_products_seed_v2';
 const STORAGE_KEY_WHOLESALE_PRICING_V1 = 'daratlas_wholesale_pricing_seed_v1';
+const STORAGE_KEY_CATEGORY_PRODUCTS_SEED_V1 = 'daratlas_category_products_seed_v1';
 
 interface PersistedState {
   users: User[];
@@ -557,6 +558,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             localStorage.setItem(STORAGE_KEY_CATEGORY_IMAGES_V1, '1');
           }
 
+          let finalHomepageBlocks = mergedHomepageBlocks;
+          const alreadySeededCategoryProductsV1 =
+            localStorage.getItem(STORAGE_KEY_CATEGORY_PRODUCTS_SEED_V1) === '1';
+          if (!alreadySeededCategoryProductsV1) {
+            const existingProductIds = new Set(normalizedProducts.map((p) => p.id));
+            const existingSlugs = new Set(normalizedProducts.map((p) => p.slug));
+            const missingSeedProducts = ensureProductCategories(
+              defaults.products
+                .filter((p) => !existingProductIds.has(p.id) && !existingSlugs.has(p.slug))
+                .map((p) => normalizeProductSummaryFields(p)),
+              normalizedCategories
+            );
+            if (missingSeedProducts.length > 0) {
+              normalizedProducts = [...normalizedProducts, ...missingSeedProducts];
+            }
+
+            const seedCatImageById = new Map(
+              defaults.categories
+                .filter((c) => c.featuredImage)
+                .map((c) => [c.id, c.featuredImage!])
+            );
+            normalizedCategories = normalizedCategories.map((c) =>
+              c.featuredImage ? c : { ...c, featuredImage: seedCatImageById.get(c.id) }
+            );
+
+            finalHomepageBlocks = finalHomepageBlocks.map((blk) =>
+              blk.id === 'blk-flash' && blk.flashEndsAt === '2026-12-06T23:59:59Z'
+                ? { ...blk, flashEndsAt: '2026-12-31T23:59:59Z' }
+                : blk
+            );
+            localStorage.setItem(STORAGE_KEY_CATEGORY_PRODUCTS_SEED_V1, '1');
+          }
+
           setState({
             ...defaults,
             ...parsed,
@@ -566,7 +600,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             affiliateLinks: mergedLinks,
             payoutRequests: mergedPayouts,
             slides: mergedSlides,
-            homepageBlocks: mergedHomepageBlocks,
+            homepageBlocks: finalHomepageBlocks,
             pages: mergedPages,
             paymentGateways: mergedGateways,
             settings: mergedSettings,

@@ -34,7 +34,7 @@ export function StorefrontShell({
 }) {
   const containerClass = fullWidth
     ? 'w-full px-4 sm:px-6 lg:px-8'
-    : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8';
+    : 'max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12';
   const pathname = usePathname();
   const {
     state,

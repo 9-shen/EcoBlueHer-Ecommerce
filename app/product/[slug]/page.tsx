@@ -182,7 +182,7 @@ function ProductDetailInner({
 
   return (
     <StorefrontShell>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+      <div className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-10">
         <BreadcrumbTrail items={breadcrumbs} className="mb-8" />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
@@ -559,7 +559,7 @@ export default function ProductDetailPage() {
     <Suspense
       fallback={
         <StorefrontShell>
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-sm text-slate-500">
+          <div className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-16 text-sm text-slate-500">
             Loading product details…
           </div>
         </StorefrontShell>

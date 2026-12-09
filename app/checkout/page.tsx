@@ -353,7 +353,7 @@ export default function CheckoutPage() {
 
   return (
     <StorefrontShell>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+      <div className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-12">
         <h1 className="font-display text-3xl font-medium text-slate-900">Checkout</h1>
         <p className="mt-1.5 text-sm text-slate-600">
           Complete your shipping details and choose your preferred Moroccan or international payment method.
