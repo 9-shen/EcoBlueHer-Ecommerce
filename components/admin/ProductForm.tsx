@@ -91,8 +91,12 @@ export function ProductForm({ existingProduct = null }: ProductFormProps) {
   const [wholesalePrice, setWholesalePrice] = useState(
     existingProduct?.wholesalePrice != null ? String(existingProduct.wholesalePrice) : ''
   );
+  const defaultWsMinQty = Math.max(
+    1,
+    Math.floor(state.settings.wholesaleMinOrderQty || DEFAULT_WHOLESALE_MIN_ORDER_QTY)
+  );
   const [wholesaleMinQty, setWholesaleMinQty] = useState(
-    String(existingProduct?.wholesaleMinQty ?? DEFAULT_WHOLESALE_MIN_ORDER_QTY)
+    String(existingProduct?.wholesaleMinQty ?? defaultWsMinQty)
   );
   const [categoryId, setCategoryId] = useState(
     existingProduct?.categoryIds[0] ?? state.categories[0]?.id ?? ''
@@ -254,7 +258,7 @@ export function ProductForm({ existingProduct = null }: ProductFormProps) {
 
     const parsedWsMinQty = Math.max(
       1,
-      Math.round(Number(wholesaleMinQty) || DEFAULT_WHOLESALE_MIN_ORDER_QTY)
+      Math.round(Number(wholesaleMinQty) || defaultWsMinQty)
     );
 
     let affiliateOverrideNum: number | null = null;

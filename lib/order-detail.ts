@@ -15,6 +15,8 @@ export interface OrderDetailUplineTier {
   sponsorId: string;
   user: User | null;
   commission: CommissionRecord | null;
+  commissions: CommissionRecord[];
+  totalAmount: number;
 }
 
 export interface AdminOrderDetailView {
@@ -72,10 +74,12 @@ export function buildAdminOrderDetailView(params: {
     .filter((c) => c.source === 'mlm')
     .sort((a, b) => (a.level ?? 99) - (b.level ?? 99));
 
-  const mlmByLevel = new Map<number, CommissionRecord>();
+  const mlmByLevel = new Map<number, CommissionRecord[]>();
   for (const comm of mlmCommissions) {
     if (comm.level !== null) {
-      mlmByLevel.set(comm.level, comm);
+      const list = mlmByLevel.get(comm.level) ?? [];
+      list.push(comm);
+      mlmByLevel.set(comm.level, list);
     }
   }
 
@@ -87,14 +91,20 @@ export function buildAdminOrderDetailView(params: {
   const uplineChain: OrderDetailUplineTier[] = [];
   for (let idx = 0; idx < maxTierCount; idx += 1) {
     const level = idx + 1;
-    const comm = mlmByLevel.get(level) ?? null;
-    const sponsorId = order.sponsorChainSnapshot[idx] ?? comm?.beneficiaryId ?? '';
-    if (!sponsorId && !comm) continue;
+    const tierComms = mlmByLevel.get(level) ?? [];
+    const primaryComm = tierComms[0] ?? null;
+    const sponsorId = order.sponsorChainSnapshot[idx] ?? primaryComm?.beneficiaryId ?? '';
+    if (!sponsorId && tierComms.length === 0) continue;
+    const totalAmount = roundMoney(
+      tierComms.reduce((sum, c) => sum + c.amount, 0)
+    );
     uplineChain.push({
       level,
       sponsorId,
       user: sponsorId ? userById.get(sponsorId) ?? null : null,
-      commission: comm,
+      commission: primaryComm,
+      commissions: tierComms,
+      totalAmount,
     });
   }
 

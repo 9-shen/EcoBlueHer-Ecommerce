@@ -5,12 +5,26 @@ import {
   calculateOrderCommissions,
   calculateOrderTotals,
   calculateProgramPayoutSummary,
+  removeCategoryMlmRule,
+  resolveProductMlmRule,
   resolveSponsorChain,
   reverseOrderCommissions,
   simulateProductDownlineCommissions,
   summarizeMlmLevels,
+  upsertCategoryMlmRule,
+  WHOLESALE_MLM_SCOPE_ID,
 } from './commission-engine';
-import type { CommissionRecord, MlmLevel, Order, PayoutRequest, Product, StoreSettings, User } from './types';
+import type {
+  Category,
+  CategoryMlmRule,
+  CommissionRecord,
+  MlmLevel,
+  Order,
+  PayoutRequest,
+  Product,
+  StoreSettings,
+  User,
+} from './types';
 
 const baseSettings: StoreSettings = {
   storeName: 'Dar Atlas',
@@ -25,6 +39,7 @@ const baseSettings: StoreSettings = {
   freeShippingThreshold: 0,
   freeShippingByQtyEnabled: true,
   freeShippingMinQty: 5,
+  wholesaleMinOrderQty: 5,
   guestCheckoutEnabled: true,
   maxImageUploadSizeMb: 1,
   affiliateEnabled: true,
@@ -38,6 +53,7 @@ const baseSettings: StoreSettings = {
   mlmEnabled: true,
   mlmMinOrderAmount: 100,
   programPolicy: 'stack',
+  categoryMlmRules: [],
   cashbackEnabled: true,
   cashbackType: 'fixed',
   cashbackValue: 5,
@@ -611,5 +627,203 @@ test('Downline product purchase commissions scale per product unit for fixed tie
   assert.equal(simExcluded.excluded, true);
   assert.equal(simExcluded.totalPool, 0);
 });
+
+test('Category-based Referral Network: mixed-category order applies independent rules per category and skips disabled categories', () => {
+  const users = [
+    makeUser('A', 'Amina (L3)', null),
+    makeUser('B', 'Bilal (L2)', 'A'),
+    makeUser('C', 'Chaima (L1)', 'B'),
+    makeUser('D', 'Driss (Buyer)', 'C'),
+  ];
+
+  const categories: Category[] = [
+    { id: 'cat-natural', parentId: null, name: 'Natural Products', slug: 'natural', description: '', sortOrder: 1, visible: true },
+    { id: 'cat-oils', parentId: 'cat-natural', name: 'Essential Oils', slug: 'oils', description: '', sortOrder: 2, visible: true },
+    { id: 'cat-electronics', parentId: null, name: 'Electronics', slug: 'electronics', description: '', sortOrder: 3, visible: true },
+    { id: 'cat-kitchen', parentId: null, name: 'Kitchen', slug: 'kitchen', description: '', sortOrder: 4, visible: true },
+    { id: 'cat-packs', parentId: null, name: 'Packs', slug: 'packs', description: '', sortOrder: 5, visible: true },
+  ];
+
+  const oilProduct: Product = { ...sampleProduct, id: 'p-oil', title: 'Argan Oil', categoryIds: ['cat-oils'], regularPrice: 500 };
+  const techProduct: Product = { ...sampleProduct, id: 'p-tech', title: 'Smart Diffuser', categoryIds: ['cat-electronics'], regularPrice: 600 };
+  const kitchenProduct: Product = { ...sampleProduct, id: 'p-kitchen', title: 'Tagine Pot', categoryIds: ['cat-kitchen'], regularPrice: 400 };
+  const packProduct: Product = { ...sampleProduct, id: 'p-pack', title: 'Starter Pack', categoryIds: ['cat-packs'], regularPrice: 120 };
+
+  const categoryMlmRules: CategoryMlmRule[] = [
+    {
+      // Natural Products (inherited by Essential Oils child): 2 tiers, 10% L1 + 5% L2, min 100 MAD
+      categoryId: 'cat-natural',
+      enabled: true,
+      minOrderAmount: 100,
+      levels: [
+        { id: 'nat-1', level: 1, type: 'percentage', value: 10, active: true },
+        { id: 'nat-2', level: 2, type: 'percentage', value: 5, active: true },
+      ],
+    },
+    {
+      // Electronics: L1 fixed 15 MAD/unit, L2 disabled, L3 active 2%
+      categoryId: 'cat-electronics',
+      enabled: true,
+      minOrderAmount: 200,
+      levels: [
+        { id: 'el-1', level: 1, type: 'fixed', value: 15, active: true },
+        { id: 'el-2', level: 2, type: 'percentage', value: 4, active: false },
+        { id: 'el-3', level: 3, type: 'percentage', value: 2, active: true },
+      ],
+    },
+    {
+      // Kitchen: MLM disabled completely
+      categoryId: 'cat-kitchen',
+      enabled: false,
+      minOrderAmount: 0,
+      levels: [{ id: 'kit-1', level: 1, type: 'percentage', value: 20, active: true }],
+    },
+    {
+      // Packs: minOrderAmount 300 MAD (order only has 120 MAD -> should not qualify!)
+      categoryId: 'cat-packs',
+      enabled: true,
+      minOrderAmount: 300,
+      levels: [{ id: 'pk-1', level: 1, type: 'percentage', value: 12, active: true }],
+    },
+  ];
+
+  const commissions = calculateOrderCommissions({
+    order: {
+      id: 'ord-mixed-1',
+      number: 'DA-MIX-1',
+      orderType: 'retail',
+      userId: 'D',
+      subtotal: 2220, // 500 + 1200 (2x600) + 400 + 120
+      discount: 0,
+      affiliateId: null,
+      items: [
+        { productId: 'p-oil', title: 'Argan Oil', sku: 'OIL-1', quantity: 1, unitPrice: 500, total: 500 },
+        { productId: 'p-tech', title: 'Smart Diffuser', sku: 'TECH-1', quantity: 2, unitPrice: 600, total: 1200 },
+        { productId: 'p-kitchen', title: 'Tagine Pot', sku: 'KIT-1', quantity: 1, unitPrice: 400, total: 400 },
+        { productId: 'p-pack', title: 'Starter Pack', sku: 'PK-1', quantity: 1, unitPrice: 120, total: 120 },
+      ],
+    },
+    users,
+    products: [oilProduct, techProduct, kitchenProduct, packProduct],
+    categories,
+    mlmLevels: defaultLevels,
+    settings: { ...baseSettings, categoryMlmRules },
+  });
+
+  // Natural Products (inherited by cat-oils): 500 MAD -> L1 C gets 50 MAD, L2 B gets 25 MAD
+  // Electronics: 2 units, 1200 MAD -> L1 C gets 30 MAD (15 x 2), L2 skipped (inactive), L3 A gets 24 MAD (2% of 1200)
+  // Kitchen: disabled -> 0
+  // Packs: 120 < 300 min -> 0
+  assert.equal(commissions.length, 4);
+
+  const natL1 = commissions.find((c) => c.categoryId === 'cat-natural' && c.level === 1);
+  const natL2 = commissions.find((c) => c.categoryId === 'cat-natural' && c.level === 2);
+  const techL1 = commissions.find((c) => c.categoryId === 'cat-electronics' && c.level === 1);
+  const techL3 = commissions.find((c) => c.categoryId === 'cat-electronics' && c.level === 3);
+
+  assert.equal(natL1?.amount, 50);
+  assert.equal(natL1?.categoryName, 'Natural Products');
+  assert.equal(natL2?.amount, 25);
+  assert.equal(techL1?.amount, 30);
+  assert.equal(techL1?.type, 'fixed');
+  assert.equal(techL3?.amount, 24);
+  assert.equal(commissions.some((c) => c.categoryId === 'cat-kitchen'), false);
+  assert.equal(commissions.some((c) => c.categoryId === 'cat-packs'), false);
+});
+
+test('Wholesale Referral Network rule overrides retail category rules for wholesale orders and simulator detects category rules', () => {
+  const users = [
+    makeUser('B', 'Bilal (L2)', null),
+    makeUser('C', 'Chaima (L1)', 'B'),
+    makeUser('D', 'Driss (Buyer)', 'C'),
+  ];
+  const categories: Category[] = [
+    { id: 'cat-natural', parentId: null, name: 'Natural Products', slug: 'natural', description: '', sortOrder: 1, visible: true },
+  ];
+  const oilProduct: Product = { ...sampleProduct, id: 'p-oil', categoryIds: ['cat-natural'], regularPrice: 500 };
+
+  let rules = upsertCategoryMlmRule([], {
+    categoryId: 'cat-natural',
+    enabled: true,
+    minOrderAmount: 100,
+    levels: [{ id: 'n1', level: 1, type: 'percentage', value: 10, active: true }],
+  });
+  rules = upsertCategoryMlmRule(rules, {
+    categoryId: WHOLESALE_MLM_SCOPE_ID,
+    enabled: true,
+    minOrderAmount: 200,
+    levels: [{ id: 'w1', level: 1, type: 'fixed', value: 8, active: true }],
+  });
+
+  // Wholesale order with 4 units (1,000 MAD) should use __wholesale__ rule (8 MAD x 4 = 32 MAD), NOT Natural 10% (100 MAD)
+  const wsComms = calculateOrderCommissions({
+    order: {
+      id: 'ord-ws-1',
+      number: 'WS-1001',
+      orderType: 'wholesale',
+      userId: 'D',
+      subtotal: 1000,
+      discount: 0,
+      affiliateId: null,
+      items: [{ productId: 'p-oil', title: 'Argan Oil', sku: 'OIL-1', quantity: 4, unitPrice: 250, total: 1000 }],
+    },
+    users,
+    products: [oilProduct],
+    categories,
+    mlmLevels: defaultLevels,
+    settings: { ...baseSettings, categoryMlmRules: rules },
+  });
+
+  assert.equal(wsComms.length, 1);
+  assert.equal(wsComms[0].categoryId, WHOLESALE_MLM_SCOPE_ID);
+  assert.equal(wsComms[0].categoryName, 'Wholesale Products');
+  assert.equal(wsComms[0].amount, 32);
+
+  // Simulator resolves Natural rule on retail and Wholesale rule on wholesale
+  const retailSim = simulateProductDownlineCommissions({
+    product: oilProduct,
+    quantity: 1,
+    buyerId: 'D',
+    users,
+    levels: defaultLevels,
+    minOrderAmount: 100,
+    orderType: 'retail',
+    categories,
+    categoryMlmRules: rules,
+  });
+  assert.equal(retailSim.scopeLabel, 'Natural Products');
+  assert.equal(retailSim.isCustomRule, true);
+  assert.equal(retailSim.totalPool, 50);
+
+  const wsSim = simulateProductDownlineCommissions({
+    product: oilProduct,
+    quantity: 4,
+    buyerId: 'D',
+    users,
+    levels: defaultLevels,
+    minOrderAmount: 100,
+    orderType: 'wholesale',
+    categories,
+    categoryMlmRules: rules,
+    overrideUnitPrice: 250,
+  });
+  assert.equal(wsSim.scopeLabel, 'Wholesale Products');
+  assert.equal(wsSim.totalPool, 32);
+
+  // Removing custom rule falls back cleanly to Global Default
+  const afterRemove = removeCategoryMlmRule(rules, 'cat-natural');
+  const resolvedFallback = resolveProductMlmRule({
+    product: oilProduct,
+    orderType: 'retail',
+    categories,
+    categoryMlmRules: afterRemove,
+    defaultLevels,
+    defaultMinOrderAmount: 100,
+    defaultEnabled: true,
+  });
+  assert.equal(resolvedFallback.isCustom, false);
+  assert.equal(resolvedFallback.scopeLabel, 'Global Default');
+});
+
 
 

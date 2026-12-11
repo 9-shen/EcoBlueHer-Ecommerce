@@ -8,11 +8,13 @@ import {
   calculateOrderTotals,
   formatMoney,
   getEffectiveProductPrice,
+  getMaxConfiguredMlmDepth,
   resolveSponsorChain,
   roundMoney,
 } from './commission-engine';
 import type {
   AffiliateLink,
+  Category,
   CommissionRecord,
   Coupon,
   MlmLevel,
@@ -131,6 +133,7 @@ export interface BuildAdminOrderParams {
   input: CreateAdminOrderInput;
   users: User[];
   products: Product[];
+  categories?: Category[];
   coupons: Coupon[];
   ordersCount: number;
   existingOrders?: Order[];
@@ -159,6 +162,7 @@ export function buildAdminAssignedOrder(params: BuildAdminOrderParams): BuildAdm
     input,
     users,
     products,
+    categories = [],
     coupons,
     ordersCount,
     existingOrders = [],
@@ -254,7 +258,7 @@ export function buildAdminAssignedOrder(params: BuildAdminOrderParams): BuildAdm
     ? users.find((u) => u.id === input.affiliateId && u.affiliateStatus === 'approved') ?? null
     : null;
 
-  const maxDepth = Math.max(3, ...mlmLevels.map((l) => l.level));
+  const maxDepth = getMaxConfiguredMlmDepth(mlmLevels, settings.categoryMlmRules);
   const sponsorChain = resolveSponsorChain(client.id, users, maxDepth);
 
   const stamp = Date.parse(nowIso) || Date.now();
@@ -362,6 +366,7 @@ export function buildAdminAssignedOrder(params: BuildAdminOrderParams): BuildAdm
         order: newOrder,
         users,
         products,
+        categories,
         mlmLevels,
         settings,
         createdAt: nowIso,

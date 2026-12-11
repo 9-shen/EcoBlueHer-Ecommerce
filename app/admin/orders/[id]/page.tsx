@@ -690,22 +690,28 @@ export default function AdminSingleOrderDetailPage() {
                       </div>
 
                       <div className="flex items-center justify-between sm:justify-end gap-3">
-                        {tier.commission ? (
+                        {tier.commissions.length > 0 ? (
                           <>
-                            <div className="text-right">
+                            <div className="text-right space-y-0.5">
                               <p className="font-mono font-semibold text-teal-800 dark:text-teal-400">
-                                {formatMoney(tier.commission.amount, currency)}
+                                {formatMoney(tier.totalAmount, currency)}
                               </p>
-                              <p className="text-[11px] text-slate-500">
-                                {tier.commission.type === 'percentage'
-                                  ? `${tier.commission.rateOrAmount}%`
-                                  : `${formatMoney(tier.commission.rateOrAmount, currency)} / unit`}
-                              </p>
+                              {tier.commissions.map((comm) => (
+                                <p key={comm.id} className="text-[11px] text-slate-500">
+                                  {comm.categoryName ? `${comm.categoryName} · ` : ''}
+                                  {comm.type === 'percentage'
+                                    ? `${comm.rateOrAmount}%`
+                                    : `${formatMoney(comm.rateOrAmount, currency)} / unit`}
+                                  {tier.commissions.length > 1
+                                    ? ` (${formatMoney(comm.amount, currency)})`
+                                    : ''}
+                                </p>
+                              ))}
                             </div>
                             <span
-                              className={`px-2 py-0.5 text-[11px] font-medium rounded border capitalize ${COMMISSION_STATUS_STYLE[tier.commission.status]}`}
+                              className={`px-2 py-0.5 text-[11px] font-medium rounded border capitalize ${COMMISSION_STATUS_STYLE[tier.commissions[0].status]}`}
                             >
-                              {tier.commission.status}
+                              {tier.commissions[0].status}
                             </span>
                           </>
                         ) : (

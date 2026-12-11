@@ -1,4 +1,6 @@
 import type {
+  Category,
+  CategoryMlmRule,
   CommissionRecord,
   Coupon,
   CurrencyCode,
@@ -14,6 +16,165 @@ import type {
 } from './types';
 
 import { getActiveExchangeRates, type ExchangeRatesMap } from './exchange-rates';
+
+export const DEFAULT_MLM_SCOPE_ID = 'default';
+export const WHOLESALE_MLM_SCOPE_ID = '__wholesale__';
+
+export interface ResolvedProductMlmRule {
+  scopeId: string;
+  scopeLabel: string;
+  enabled: boolean;
+  minOrderAmount: number;
+  levels: MlmLevel[];
+  isCustom: boolean;
+}
+
+export function normalizeMlmLevels(levels: MlmLevel[]): MlmLevel[] {
+  return levels.map((lvl, idx) => ({
+    ...lvl,
+    id: lvl.id || `mlm-l${idx + 1}`,
+    level: idx + 1,
+    value: Math.max(0, Number.isFinite(lvl.value) ? lvl.value : 0),
+    active: Boolean(lvl.active),
+  }));
+}
+
+export function upsertCategoryMlmRule(
+  rules: CategoryMlmRule[] | undefined,
+  nextRule: CategoryMlmRule
+): CategoryMlmRule[] {
+  const existing = Array.isArray(rules) ? rules : [];
+  const normalized: CategoryMlmRule = {
+    categoryId: nextRule.categoryId,
+    enabled: Boolean(nextRule.enabled),
+    minOrderAmount: Math.max(0, Number.isFinite(nextRule.minOrderAmount) ? nextRule.minOrderAmount : 0),
+    levels: normalizeMlmLevels(nextRule.levels),
+  };
+  const idx = existing.findIndex((r) => r.categoryId === normalized.categoryId);
+  if (idx >= 0) {
+    return existing.map((r, i) => (i === idx ? normalized : r));
+  }
+  return [...existing, normalized];
+}
+
+export function removeCategoryMlmRule(
+  rules: CategoryMlmRule[] | undefined,
+  categoryId: string
+): CategoryMlmRule[] {
+  if (!Array.isArray(rules)) return [];
+  return rules.filter((r) => r.categoryId !== categoryId);
+}
+
+export function getMaxConfiguredMlmDepth(
+  defaultLevels: MlmLevel[],
+  categoryRules?: CategoryMlmRule[]
+): number {
+  let maxDepth = Math.max(3, ...defaultLevels.map((l) => l.level));
+  if (Array.isArray(categoryRules)) {
+    for (const rule of categoryRules) {
+      for (const lvl of rule.levels) {
+        if (lvl.level > maxDepth) maxDepth = lvl.level;
+      }
+      if (rule.levels.length > maxDepth) maxDepth = rule.levels.length;
+    }
+  }
+  return maxDepth;
+}
+
+/**
+ * Resolves which Referral Network commission rule applies to a specific product
+ * (and order type). Precedence:
+ * 1. Wholesale order ('wholesale') with a custom '__wholesale__' rule
+ * 2. Direct match on any of product.categoryIds
+ * 3. Ancestor (parent) category rule via categories[].parentId
+ * 4. Global Default rule (mlmLevels + mlmMinOrderAmount + mlmEnabled)
+ */
+export function resolveProductMlmRule(params: {
+  product: Product | null;
+  orderType?: 'retail' | 'wholesale';
+  categories?: Category[];
+  categoryMlmRules?: CategoryMlmRule[];
+  defaultLevels: MlmLevel[];
+  defaultMinOrderAmount: number;
+  defaultEnabled: boolean;
+}): ResolvedProductMlmRule {
+  const {
+    product,
+    orderType = 'retail',
+    categories = [],
+    categoryMlmRules = [],
+    defaultLevels,
+    defaultMinOrderAmount,
+    defaultEnabled,
+  } = params;
+
+  const ruleById = new Map(categoryMlmRules.map((r) => [r.categoryId, r]));
+  const catById = new Map(categories.map((c) => [c.id, c]));
+
+  if (orderType === 'wholesale') {
+    const wholesaleRule = ruleById.get(WHOLESALE_MLM_SCOPE_ID);
+    if (wholesaleRule) {
+      return {
+        scopeId: WHOLESALE_MLM_SCOPE_ID,
+        scopeLabel: 'Wholesale Products',
+        enabled: wholesaleRule.enabled,
+        minOrderAmount: Math.max(0, wholesaleRule.minOrderAmount),
+        levels: normalizeMlmLevels(wholesaleRule.levels),
+        isCustom: true,
+      };
+    }
+  }
+
+  if (product && Array.isArray(product.categoryIds) && product.categoryIds.length > 0) {
+    // 1. Direct category match
+    for (const catId of product.categoryIds) {
+      const matched = ruleById.get(catId);
+      if (matched) {
+        return {
+          scopeId: matched.categoryId,
+          scopeLabel: catById.get(catId)?.name ?? catId,
+          enabled: matched.enabled,
+          minOrderAmount: Math.max(0, matched.minOrderAmount),
+          levels: normalizeMlmLevels(matched.levels),
+          isCustom: true,
+        };
+      }
+    }
+
+    // 2. Parent category inheritance
+    if (catById.size > 0) {
+      for (const catId of product.categoryIds) {
+        const visited = new Set<string>([catId]);
+        let current = catById.get(catId);
+        while (current?.parentId && !visited.has(current.parentId)) {
+          const parentId = current.parentId;
+          visited.add(parentId);
+          const matchedParent = ruleById.get(parentId);
+          if (matchedParent) {
+            return {
+              scopeId: matchedParent.categoryId,
+              scopeLabel: catById.get(parentId)?.name ?? parentId,
+              enabled: matchedParent.enabled,
+              minOrderAmount: Math.max(0, matchedParent.minOrderAmount),
+              levels: normalizeMlmLevels(matchedParent.levels),
+              isCustom: true,
+            };
+          }
+          current = catById.get(parentId);
+        }
+      }
+    }
+  }
+
+  return {
+    scopeId: DEFAULT_MLM_SCOPE_ID,
+    scopeLabel: 'Global Default',
+    enabled: defaultEnabled,
+    minOrderAmount: Math.max(0, defaultMinOrderAmount),
+    levels: normalizeMlmLevels(defaultLevels),
+    isCustom: false,
+  };
+}
 
 export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
@@ -175,14 +336,15 @@ export function calculateOrderCommissions(params: {
   order: Pick<
     Order,
     'id' | 'number' | 'userId' | 'subtotal' | 'discount' | 'affiliateId' | 'items'
-  >;
+  > & { orderType?: Order['orderType'] };
   users: User[];
   products: Product[];
+  categories?: Category[];
   mlmLevels: MlmLevel[];
   settings: StoreSettings;
   createdAt?: string;
 }): CommissionRecord[] {
-  const { order, users, products, mlmLevels, settings } = params;
+  const { order, users, products, categories = [], mlmLevels, settings } = params;
   const createdAt = params.createdAt ?? new Date().toISOString();
   const userMap = new Map(users.map((u) => [u.id, u]));
   const productMap = new Map(products.map((p) => [p.id, p]));
@@ -255,62 +417,111 @@ export function calculateOrderCommissions(params: {
     }
   }
 
-  // 2. Referral Network (Multi-Tier Downline Product Purchase Commissions)
+  // 2. Referral Network (Category-Scoped & Multi-Tier Downline Commissions)
   const shouldRunMlm =
     settings.mlmEnabled &&
     settings.programPolicy !== 'affiliate_only' &&
-    !(settings.programPolicy === 'affiliate_priority' && results.length > 0) &&
-    netOrderBase >= settings.mlmMinOrderAmount;
+    !(settings.programPolicy === 'affiliate_priority' && results.length > 0);
 
   if (shouldRunMlm && order.userId) {
-    let mlmEligibleBase = 0;
-    let mlmEligibleUnits = 0;
+    const categoryRules = settings.categoryMlmRules ?? [];
+    const groupedByScope = new Map<
+      string,
+      {
+        rule: ResolvedProductMlmRule;
+        eligibleBase: number;
+        eligibleUnits: number;
+      }
+    >();
 
     for (const item of order.items as OrderItem[]) {
-      const product = productMap.get(item.productId);
+      const product = productMap.get(item.productId) ?? null;
       if (product?.mlmExcluded) continue;
-      mlmEligibleBase += item.total * discountRatio;
-      mlmEligibleUnits += Math.max(0, item.quantity);
+
+      const resolved = resolveProductMlmRule({
+        product,
+        orderType: order.orderType ?? 'retail',
+        categories,
+        categoryMlmRules: categoryRules,
+        defaultLevels: mlmLevels,
+        defaultMinOrderAmount: settings.mlmMinOrderAmount,
+        defaultEnabled: settings.mlmEnabled,
+      });
+
+      const currentGroup = groupedByScope.get(resolved.scopeId) ?? {
+        rule: resolved,
+        eligibleBase: 0,
+        eligibleUnits: 0,
+      };
+      currentGroup.eligibleBase += item.total * discountRatio;
+      currentGroup.eligibleUnits += Math.max(0, item.quantity);
+      groupedByScope.set(resolved.scopeId, currentGroup);
     }
 
-    mlmEligibleBase = roundMoney(mlmEligibleBase);
+    const activeGroups = Array.from(groupedByScope.values())
+      .map((group) => ({
+        ...group,
+        eligibleBase: roundMoney(group.eligibleBase),
+      }))
+      .filter(
+        (group) =>
+          group.rule.enabled &&
+          group.eligibleBase > 0 &&
+          group.eligibleUnits > 0 &&
+          group.eligibleBase >= group.rule.minOrderAmount
+      );
 
-    if (mlmEligibleBase > 0 && mlmEligibleUnits > 0) {
-      const activeLevels = [...mlmLevels]
-        .filter((l) => l.active)
-        .sort((a, b) => a.level - b.level);
+    if (activeGroups.length > 0) {
+      let maxLevel = 0;
+      for (const group of activeGroups) {
+        for (const lvl of group.rule.levels) {
+          if (lvl.active && lvl.level > maxLevel) {
+            maxLevel = lvl.level;
+          }
+        }
+      }
 
-      const maxLevel = activeLevels.reduce((max, l) => Math.max(max, l.level), 0);
       const sponsorChain = resolveSponsorChain(order.userId, users, maxLevel);
 
-      for (const levelConfig of activeLevels) {
-        const sponsorId = sponsorChain[levelConfig.level - 1];
-        if (!sponsorId) continue;
-        const sponsor = userMap.get(sponsorId);
-        if (!sponsor || sponsor.status !== 'active') continue;
+      for (const group of activeGroups) {
+        const activeLevels = [...group.rule.levels]
+          .filter((l) => l.active)
+          .sort((a, b) => a.level - b.level);
 
-        const amount =
-          levelConfig.type === 'percentage'
-            ? roundMoney((mlmEligibleBase * levelConfig.value) / 100)
-            : roundMoney(levelConfig.value * mlmEligibleUnits);
+        for (const levelConfig of activeLevels) {
+          const sponsorId = sponsorChain[levelConfig.level - 1];
+          if (!sponsorId) continue;
+          const sponsor = userMap.get(sponsorId);
+          if (!sponsor || sponsor.status !== 'active') continue;
 
-        if (amount > 0) {
-          results.push({
-            id: `comm-mlm-${order.id}-l${levelConfig.level}-${sponsor.id}`,
-            orderId: order.id,
-            orderNumber: order.number,
-            beneficiaryId: sponsor.id,
-            beneficiaryName: sponsor.name,
-            source: 'mlm',
-            level: levelConfig.level,
-            type: levelConfig.type,
-            rateOrAmount: levelConfig.value,
-            baseAmount: mlmEligibleBase,
-            amount,
-            status: 'pending',
-            policyApplied: settings.programPolicy,
-            createdAt,
-          });
+          const amount =
+            levelConfig.type === 'percentage'
+              ? roundMoney((group.eligibleBase * levelConfig.value) / 100)
+              : roundMoney(levelConfig.value * group.eligibleUnits);
+
+          if (amount > 0) {
+            const isDefaultScope = group.rule.scopeId === DEFAULT_MLM_SCOPE_ID;
+            results.push({
+              id: isDefaultScope
+                ? `comm-mlm-${order.id}-l${levelConfig.level}-${sponsor.id}`
+                : `comm-mlm-${order.id}-${group.rule.scopeId}-l${levelConfig.level}-${sponsor.id}`,
+              orderId: order.id,
+              orderNumber: order.number,
+              beneficiaryId: sponsor.id,
+              beneficiaryName: sponsor.name,
+              source: 'mlm',
+              level: levelConfig.level,
+              type: levelConfig.type,
+              rateOrAmount: levelConfig.value,
+              baseAmount: group.eligibleBase,
+              amount,
+              status: 'pending',
+              policyApplied: settings.programPolicy,
+              categoryId: isDefaultScope ? null : group.rule.scopeId,
+              categoryName: isDefaultScope ? null : group.rule.scopeLabel,
+              createdAt,
+            });
+          }
         }
       }
     }
@@ -334,14 +545,20 @@ export interface ProductDownlineSimulationResult {
   quantity: number;
   purchaseSubtotal: number;
   excluded: boolean;
+  categoryDisabled: boolean;
   belowMinOrder: boolean;
+  scopeId: string;
+  scopeLabel: string;
+  isCustomRule: boolean;
+  appliedMinOrderAmount: number;
   tiers: ProductDownlineCommissionTierRow[];
   totalPool: number;
 }
 
 /**
  * Simulates upline Referral Network commissions when a downline member purchases
- * a specific product and quantity using the currently configured tier levels.
+ * a specific product and quantity using the product's resolved category rule
+ * (or global fallback tiers).
  */
 export function simulateProductDownlineCommissions(params: {
   product: Product | null;
@@ -350,27 +567,71 @@ export function simulateProductDownlineCommissions(params: {
   users: User[];
   levels: MlmLevel[];
   minOrderAmount: number;
+  orderType?: 'retail' | 'wholesale';
+  categories?: Category[];
+  categoryMlmRules?: CategoryMlmRule[];
+  defaultEnabled?: boolean;
+  overrideUnitPrice?: number;
 }): ProductDownlineSimulationResult {
-  const { product, buyerId, users, levels, minOrderAmount } = params;
+  const {
+    product,
+    buyerId,
+    users,
+    levels,
+    minOrderAmount,
+    orderType = 'retail',
+    categories = [],
+    categoryMlmRules,
+    defaultEnabled = true,
+    overrideUnitPrice,
+  } = params;
   const quantity = Math.max(1, Math.floor(params.quantity) || 1);
-  const unitPrice = product ? getEffectiveProductPrice(product) : 0;
+  const unitPrice =
+    typeof overrideUnitPrice === 'number' && overrideUnitPrice >= 0
+      ? overrideUnitPrice
+      : product
+        ? getEffectiveProductPrice(product)
+        : 0;
   const purchaseSubtotal = roundMoney(unitPrice * quantity);
   const excluded = Boolean(product?.mlmExcluded);
-  const belowMinOrder = purchaseSubtotal < Math.max(0, minOrderAmount);
 
-  const activeLevels = [...levels]
+  const resolvedRule: ResolvedProductMlmRule =
+    categoryMlmRules !== undefined
+      ? resolveProductMlmRule({
+          product,
+          orderType,
+          categories,
+          categoryMlmRules,
+          defaultLevels: levels,
+          defaultMinOrderAmount: minOrderAmount,
+          defaultEnabled,
+        })
+      : {
+          scopeId: DEFAULT_MLM_SCOPE_ID,
+          scopeLabel: 'Global Default',
+          enabled: defaultEnabled,
+          minOrderAmount: Math.max(0, minOrderAmount),
+          levels: normalizeMlmLevels(levels),
+          isCustom: false,
+        };
+
+  const categoryDisabled = !resolvedRule.enabled;
+  const appliedMinOrderAmount = resolvedRule.minOrderAmount;
+  const belowMinOrder = purchaseSubtotal < appliedMinOrderAmount;
+
+  const activeLevels = [...resolvedRule.levels]
     .filter((l) => l.active)
-    .map((l, idx) => ({ ...l, effectiveLevel: idx + 1 }));
+    .sort((a, b) => a.level - b.level);
 
+  const maxLevel = activeLevels.reduce((max, l) => Math.max(max, l.level), 0);
   const userMap = new Map(users.map((u) => [u.id, u]));
-  const sponsorChain = buyerId
-    ? resolveSponsorChain(buyerId, users, activeLevels.length)
-    : [];
+  const sponsorChain = buyerId ? resolveSponsorChain(buyerId, users, maxLevel) : [];
 
-  const eligible = Boolean(product) && !excluded && !belowMinOrder && purchaseSubtotal > 0;
+  const eligible =
+    Boolean(product) && !excluded && !categoryDisabled && !belowMinOrder && purchaseSubtotal > 0;
 
   const tiers: ProductDownlineCommissionTierRow[] = activeLevels.map((lvl) => {
-    const sponsorId = buyerId ? (sponsorChain[lvl.effectiveLevel - 1] ?? null) : null;
+    const sponsorId = buyerId ? (sponsorChain[lvl.level - 1] ?? null) : null;
     const sponsor = sponsorId ? userMap.get(sponsorId) : undefined;
     const hasRecipient = !buyerId || Boolean(sponsor && sponsor.status === 'active');
 
@@ -380,7 +641,7 @@ export function simulateProductDownlineCommissions(params: {
         : roundMoney(lvl.value * quantity);
 
     return {
-      level: lvl.effectiveLevel,
+      level: lvl.level,
       type: lvl.type,
       value: lvl.value,
       beneficiaryId: sponsor?.id ?? null,
@@ -397,7 +658,12 @@ export function simulateProductDownlineCommissions(params: {
     quantity,
     purchaseSubtotal,
     excluded,
+    categoryDisabled,
     belowMinOrder,
+    scopeId: resolvedRule.scopeId,
+    scopeLabel: resolvedRule.scopeLabel,
+    isCustomRule: resolvedRule.isCustom,
+    appliedMinOrderAmount,
     tiers,
     totalPool,
   };

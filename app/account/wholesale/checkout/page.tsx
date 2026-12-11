@@ -71,14 +71,19 @@ export default function WholesaleCheckoutPage() {
   const [formError, setFormError] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
 
+  const minWholesaleQty = Math.max(
+    1,
+    Math.floor(state.settings.wholesaleMinOrderQty || DEFAULT_WHOLESALE_MIN_ORDER_QTY)
+  );
+
   const summary = useMemo(
     () =>
       evaluateWholesaleCart(
         wholesaleCart,
         state.products,
-        DEFAULT_WHOLESALE_MIN_ORDER_QTY
+        minWholesaleQty
       ),
-    [wholesaleCart, state.products]
+    [wholesaleCart, state.products, minWholesaleQty]
   );
 
   const selectedGateway = enabledGateways.find((g) => g.id === paymentMethod);
@@ -312,7 +317,7 @@ export default function WholesaleCheckoutPage() {
           <div className="flex items-center gap-2.5 text-amber-700">
             <PackageCheck className="w-5 h-5 shrink-0" />
             <h1 className="font-display text-xl font-medium text-slate-900">
-              Minimum {DEFAULT_WHOLESALE_MIN_ORDER_QTY} Products Required
+              Minimum {minWholesaleQty} {minWholesaleQty === 1 ? 'Product' : 'Products'} Required
             </h1>
           </div>
           <p className="text-sm text-slate-600 leading-relaxed">
@@ -831,7 +836,7 @@ export default function WholesaleCheckoutPage() {
 
           <p className="text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
             <ShieldCheck className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-            <span>Wholesale pricing verified · Min {DEFAULT_WHOLESALE_MIN_ORDER_QTY} units met</span>
+            <span>Wholesale pricing verified · Min {minWholesaleQty} {minWholesaleQty === 1 ? 'unit' : 'units'} met</span>
           </p>
         </aside>
       </form>

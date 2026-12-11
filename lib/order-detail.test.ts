@@ -195,3 +195,96 @@ test('buildAdminOrderDetailView resolves product images, per-item cashback, affi
   assert.equal(view.netAfterRewards, 1518);
   assert.equal(view.freeShippingLabel, 'Free (Over 5 items)');
 });
+
+test('buildAdminOrderDetailView aggregates multiple category-scoped commissions on the same upline tier', () => {
+  const users = [makeUser('u-l1', 'Chaima L1', null), makeUser('u-buyer', 'Driss Buyer', 'u-l1')];
+  const order: Order = {
+    id: 'ord-mixed-detail',
+    number: 'DA-2026-9099',
+    userId: 'u-buyer',
+    customerName: 'Driss Buyer',
+    customerEmail: 'u-buyer@example.com',
+    customerPhone: '+212611111111',
+    status: 'processing',
+    subtotal: 1100,
+    discount: 0,
+    shipping: 45,
+    tax: 0,
+    total: 1145,
+    currency: 'MAD',
+    paymentMethod: 'cod',
+    paymentStatus: 'pending',
+    affiliateId: null,
+    sponsorChainSnapshot: ['u-l1'],
+    shippingAddress: {
+      fullName: 'Driss Buyer',
+      phone: '+212611111111',
+      city: 'Casablanca',
+      country: 'Morocco',
+      line1: '10 Boulevard Zerktouni',
+      postalCode: '20000',
+    },
+    items: [
+      { productId: 'prod-1', title: 'Fez Brass Lamp', sku: 'FEZ-01', quantity: 1, unitPrice: 1100, total: 1100 },
+    ],
+    notes: [],
+    createdAt: '2026-12-02T10:00:00Z',
+  };
+
+  const commissions: CommissionRecord[] = [
+    {
+      id: 'c-nat-l1',
+      orderId: 'ord-mixed-detail',
+      orderNumber: 'DA-2026-9099',
+      beneficiaryId: 'u-l1',
+      beneficiaryName: 'Chaima L1',
+      source: 'mlm',
+      level: 1,
+      type: 'percentage',
+      rateOrAmount: 10,
+      baseAmount: 500,
+      amount: 50,
+      status: 'pending',
+      policyApplied: 'stack',
+      categoryId: 'cat-natural',
+      categoryName: 'Natural Products',
+      createdAt: '2026-12-02T10:00:00Z',
+    },
+    {
+      id: 'c-tech-l1',
+      orderId: 'ord-mixed-detail',
+      orderNumber: 'DA-2026-9099',
+      beneficiaryId: 'u-l1',
+      beneficiaryName: 'Chaima L1',
+      source: 'mlm',
+      level: 1,
+      type: 'fixed',
+      rateOrAmount: 15,
+      baseAmount: 600,
+      amount: 30,
+      status: 'pending',
+      policyApplied: 'stack',
+      categoryId: 'cat-electronics',
+      categoryName: 'Electronics',
+      createdAt: '2026-12-02T10:00:00Z',
+    },
+  ];
+
+  const view = buildAdminOrderDetailView({
+    order,
+    users,
+    products: [productA],
+    commissions,
+    settings: {
+      freeShippingByQtyEnabled: true,
+      freeShippingMinQty: 5,
+      freeShippingThreshold: 0,
+    },
+  });
+
+  assert.equal(view.uplineChain.length, 1);
+  assert.equal(view.uplineChain[0].commissions.length, 2);
+  assert.equal(view.uplineChain[0].totalAmount, 80);
+  assert.equal(view.totalMlmCommission, 80);
+});
+

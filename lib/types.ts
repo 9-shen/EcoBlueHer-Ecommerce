@@ -207,6 +207,8 @@ export interface CommissionRecord {
   amount: number;
   status: CommissionStatus;
   policyApplied: CommissionProgramPolicy;
+  categoryId?: string | null;
+  categoryName?: string | null;
   createdAt: string;
   approvedAt?: string;
 }
@@ -282,6 +284,13 @@ export interface MlmLevel {
   type: CommissionValueType;
   value: number;
   active: boolean;
+}
+
+export interface CategoryMlmRule {
+  categoryId: string; // Category.id or '__wholesale__'
+  enabled: boolean;
+  minOrderAmount: number;
+  levels: MlmLevel[];
 }
 
 export interface MlmTreeNode {
@@ -401,6 +410,7 @@ export interface StoreSettings {
   freeShippingThreshold: number; // optional order amount threshold (0 = disabled)
   freeShippingByQtyEnabled: boolean;
   freeShippingMinQty: number; // free shipping when total item quantity > this number
+  wholesaleMinOrderQty: number; // minimum total units required to unlock wholesale checkout
   guestCheckoutEnabled: boolean;
   maxImageUploadSizeMb: number;
   // Affiliate settings
@@ -416,6 +426,7 @@ export interface StoreSettings {
   mlmEnabled: boolean;
   mlmMinOrderAmount: number;
   programPolicy: CommissionProgramPolicy;
+  categoryMlmRules?: CategoryMlmRule[];
   // Cashback settings (2nd+ order customer reward)
   cashbackEnabled: boolean;
   cashbackType: CommissionValueType;

@@ -20,7 +20,7 @@ export default function AdminSettingsPage() {
     resetPrototypeData,
     showToast,
   } = useApp();
-  const [tab, setTab] = useState<'general' | 'currency' | 'shipping' | 'cashback' | 'smtp'>('general');
+  const [tab, setTab] = useState<'general' | 'currency' | 'shipping' | 'wholesale' | 'cashback' | 'smtp'>('general');
 
   const [storeName, setStoreName] = useState(state.settings.storeName);
   const [supportEmail, setSupportEmail] = useState(state.settings.supportEmail);
@@ -34,6 +34,9 @@ export default function AdminSettingsPage() {
   );
   const [freeShippingMinQty, setFreeShippingMinQty] = useState(
     String(state.settings.freeShippingMinQty ?? 5)
+  );
+  const [wholesaleMinOrderQty, setWholesaleMinOrderQty] = useState(
+    String(state.settings.wholesaleMinOrderQty ?? 5)
   );
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(
     String(state.settings.freeShippingThreshold)
@@ -89,6 +92,7 @@ export default function AdminSettingsPage() {
     e.preventDefault();
     const parsedMaxMb = Number(maxImageUploadSizeMb);
     const parsedMinQty = Math.max(1, Math.floor(Number(freeShippingMinQty) || 5));
+    const parsedWholesaleMinQty = Math.max(1, Math.floor(Number(wholesaleMinOrderQty) || 5));
     updateSettings({
       storeName: storeName.trim() || 'ecoblueher',
       supportEmail,
@@ -100,6 +104,7 @@ export default function AdminSettingsPage() {
       freeShippingThreshold: Math.max(0, Number(freeShippingThreshold) || 0),
       freeShippingByQtyEnabled,
       freeShippingMinQty: parsedMinQty,
+      wholesaleMinOrderQty: parsedWholesaleMinQty,
       guestCheckoutEnabled: guestCheckout,
       maxImageUploadSizeMb: Number.isFinite(parsedMaxMb) && parsedMaxMb > 0 ? parsedMaxMb : 1,
       cashbackEnabled,
@@ -110,6 +115,7 @@ export default function AdminSettingsPage() {
       smtpFromEmail,
       emailOrderConfirmationTemplate: orderTemplate,
     });
+    setWholesaleMinOrderQty(String(parsedWholesaleMinQty));
     setCashbackEnabledDraft(null);
     setCashbackTypeDraft(null);
     setCashbackValueDraft(null);
@@ -145,6 +151,7 @@ export default function AdminSettingsPage() {
             { id: 'general', label: 'General & Media' },
             { id: 'currency', label: 'Currency & Rates' },
             { id: 'shipping', label: 'Shipping & Checkout' },
+            { id: 'wholesale', label: 'Wholesale' },
             { id: 'cashback', label: 'Cashback' },
             { id: 'smtp', label: 'SMTP & Email Templates' },
           ] as const
@@ -559,6 +566,97 @@ export default function AdminSettingsPage() {
               />
               Allow guest checkout without account registration
             </label>
+          </div>
+        )}
+
+        {tab === 'wholesale' && (
+          <div className="space-y-6" data-testid="settings-wholesale-panel">
+            <div className="pb-4 border-b border-slate-100 dark:border-slate-800">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Wholesale Minimum Order Quantity
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Choose the minimum total number of products a partner must add to their wholesale
+                cart (e.g., 3, 4, 5, or any custom quantity) to unlock wholesale checkout.
+              </p>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <p className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  Quick Quantity Presets
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {[3, 4, 5, 6, 10].map((preset) => {
+                    const isSelected = Math.max(1, Math.floor(Number(wholesaleMinOrderQty) || 0)) === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        data-testid={`wholesale-qty-preset-${preset}`}
+                        onClick={() => setWholesaleMinOrderQty(String(preset))}
+                        className={`px-3.5 py-2 text-xs font-mono font-semibold rounded-md border transition-colors cursor-pointer ${
+                          isSelected
+                            ? 'bg-teal-800 text-white border-teal-800'
+                            : 'bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-teal-700'
+                        }`}
+                      >
+                        {preset} items
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                <div>
+                  <label htmlFor="set-wholesale-min-qty" className="block text-xs font-medium mb-1">
+                    Custom Minimum Quantity (Total Units)
+                  </label>
+                  <input
+                    id="set-wholesale-min-qty"
+                    data-testid="wholesale-min-qty-input"
+                    type="number"
+                    min="1"
+                    max="500"
+                    step="1"
+                    value={wholesaleMinOrderQty}
+                    onChange={(e) => setWholesaleMinOrderQty(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Applied across the Wholesale Catalog, quick-add pack buttons, and Wholesale
+                    Checkout validation.
+                  </p>
+                </div>
+
+                <div className="bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 rounded-lg p-4 space-y-1.5 text-xs">
+                  <p className="font-semibold text-slate-900 dark:text-slate-100">
+                    Active Wholesale Rule Preview
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                    Partners can mix any wholesale-eligible products across categories. Checkout
+                    unlocks automatically once their cart reaches{' '}
+                    <span
+                      data-testid="wholesale-min-qty-preview"
+                      className="font-mono font-semibold text-teal-800 dark:text-teal-400"
+                    >
+                      {Math.max(1, Math.floor(Number(wholesaleMinOrderQty) || 5))}{' '}
+                      {Math.max(1, Math.floor(Number(wholesaleMinOrderQty) || 5)) === 1
+                        ? 'item'
+                        : 'items'}
+                    </span>{' '}
+                    or more.
+                  </p>
+                  <p className="text-[11px] text-slate-500 pt-1">
+                    Quick-add button label on Wholesale Catalog:{' '}
+                    <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                      +{Math.max(1, Math.floor(Number(wholesaleMinOrderQty) || 5))} Pack
+                    </span>
+                  </p>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

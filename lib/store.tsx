@@ -11,6 +11,7 @@ import {
   calculateOrderTotals,
   formatMoney,
   getEffectiveProductPrice,
+  getMaxConfiguredMlmDepth,
   resolveSponsorChain,
   reverseOrderCommissions,
   roundMoney,
@@ -621,6 +622,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             };
             localStorage.setItem(STORAGE_KEY_SHIPPING_NO_TVA_V1, '1');
           }
+
+          mergedSettings = {
+            ...mergedSettings,
+            wholesaleMinOrderQty:
+              typeof mergedSettings.wholesaleMinOrderQty === 'number' &&
+              mergedSettings.wholesaleMinOrderQty >= 1
+                ? Math.floor(mergedSettings.wholesaleMinOrderQty)
+                : DEFAULT_WHOLESALE_MIN_ORDER_QTY,
+            categoryMlmRules: Array.isArray(mergedSettings.categoryMlmRules)
+              ? mergedSettings.categoryMlmRules
+              : [],
+          };
 
           setState({
             ...defaults,
@@ -1300,10 +1313,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const placeWholesaleOrder = useCallback(
     (input: PlaceOrderInput) => {
+      const configuredMinWholesaleQty = Math.max(
+        1,
+        Math.floor(state.settings.wholesaleMinOrderQty || DEFAULT_WHOLESALE_MIN_ORDER_QTY)
+      );
       const validation = validateWholesaleOrder(
         wholesaleCart,
         state.products,
-        DEFAULT_WHOLESALE_MIN_ORDER_QTY
+        configuredMinWholesaleQty
       );
       if (!validation.ok) {
         return { ok: false, error: validation.error };
@@ -1397,7 +1414,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ? 'pending'
               : 'paid';
 
-      const maxDepth = Math.max(3, ...state.mlmLevels.map((l) => l.level));
+      const maxDepth = getMaxConfiguredMlmDepth(state.mlmLevels, state.settings.categoryMlmRules);
       const sponsorChain = resolveSponsorChain(buyerId, state.users, maxDepth);
 
       const priorQualifyingCount = countCustomerQualifyingOrders({
@@ -1494,6 +1511,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createdAt: nowIso,
       };
 
+      const generatedCommissions = calculateOrderCommissions({
+        order: newOrder,
+        users: state.users,
+        products: state.products,
+        categories: state.categories,
+        mlmLevels: state.mlmLevels,
+        settings: state.settings,
+        createdAt: nowIso,
+      });
+
       setState((prev) => {
         const updatedProducts = prev.products.map((p) => {
           const matchingItems = orderItems.filter((oi) => oi.productId === p.id);
@@ -1567,6 +1594,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           products: updatedProducts,
           users: updatedUsers,
           orders: [newOrder, ...prev.orders],
+          commissions: [...generatedCommissions, ...prev.commissions],
           walletTransactions: [...orderWalletTxs, ...prev.walletTransactions],
         };
       });
@@ -1688,7 +1716,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ? 'pending'
               : 'paid';
 
-      const maxDepth = Math.max(3, ...state.mlmLevels.map((l) => l.level));
+      const maxDepth = getMaxConfiguredMlmDepth(state.mlmLevels, state.settings.categoryMlmRules);
       const sponsorChain = resolveSponsorChain(buyerId, state.users, maxDepth);
 
       const activeAffId =
@@ -1793,6 +1821,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         order: newOrder,
         users: state.users,
         products: state.products,
+        categories: state.categories,
         mlmLevels: state.mlmLevels,
         settings: state.settings,
         createdAt: nowIso,
@@ -1916,6 +1945,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         input,
         users: state.users,
         products: state.products,
+        categories: state.categories,
         coupons: state.coupons,
         ordersCount: state.orders.length,
         existingOrders: state.orders,

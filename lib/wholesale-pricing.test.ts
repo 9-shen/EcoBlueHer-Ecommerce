@@ -284,3 +284,34 @@ test('filterWholesaleProducts matches category names and variation attributes, a
   const carousel = getWholesaleCarouselCategories(manyCategories, products);
   assert.equal(carousel.length, 10);
 });
+
+test('validateWholesaleOrder respects custom minimum quantities such as 3 or 4 items', () => {
+  const products = [SIMPLE_WS_PRODUCT, VARIABLE_WS_PRODUCT];
+
+  // With minTotalUnits = 3, 3 items unlocks checkout while 2 does not
+  const twoOfThree = validateWholesaleOrder([{ productId: 'p-1', quantity: 2 }], products, 3);
+  assert.equal(twoOfThree.ok, false);
+  assert.equal(twoOfThree.summary.minTotalUnits, 3);
+  assert.equal(twoOfThree.summary.remainingToUnlock, 1);
+
+  const threeOfThree = validateWholesaleOrder(
+    [
+      { productId: 'p-1', quantity: 2 },
+      { productId: 'p-3', variationId: 'v-s', quantity: 1 },
+    ],
+    products,
+    3
+  );
+  assert.equal(threeOfThree.ok, true);
+  assert.equal(threeOfThree.summary.totalUnits, 3);
+  assert.equal(threeOfThree.summary.meetsMinimum, true);
+
+  // With minTotalUnits = 4, 3 items is blocked and 4 unlocks
+  const threeOfFour = validateWholesaleOrder([{ productId: 'p-1', quantity: 3 }], products, 4);
+  assert.equal(threeOfFour.ok, false);
+  assert.equal(threeOfFour.summary.remainingToUnlock, 1);
+
+  const fourOfFour = validateWholesaleOrder([{ productId: 'p-1', quantity: 4 }], products, 4);
+  assert.equal(fourOfFour.ok, true);
+});
+

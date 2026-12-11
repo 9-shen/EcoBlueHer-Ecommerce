@@ -94,14 +94,19 @@ export default function CustomerWholesalePage() {
     [filteredProducts, currentPage]
   );
 
+  const minWholesaleQty = Math.max(
+    1,
+    Math.floor(state.settings.wholesaleMinOrderQty || DEFAULT_WHOLESALE_MIN_ORDER_QTY)
+  );
+
   const cartSummary = useMemo(
     () =>
       evaluateWholesaleCart(
         wholesaleCart,
         state.products,
-        DEFAULT_WHOLESALE_MIN_ORDER_QTY
+        minWholesaleQty
       ),
-    [wholesaleCart, state.products]
+    [wholesaleCart, state.products, minWholesaleQty]
   );
 
   const categoryNameById = useMemo(
@@ -161,8 +166,8 @@ export default function CustomerWholesalePage() {
           </h1>
           <p className="text-sm text-slate-600">
             Partner-only trade pricing across all categories. Mix any{' '}
-            <span className="font-semibold text-slate-900">
-              {DEFAULT_WHOLESALE_MIN_ORDER_QTY}+ products
+            <span className="font-semibold text-slate-900" data-testid="wholesale-catalog-min-qty">
+              {minWholesaleQty}+ {minWholesaleQty === 1 ? 'product' : 'products'}
             </span>{' '}
             in total to unlock single-page checkout.
           </p>
@@ -508,18 +513,18 @@ export default function CustomerWholesalePage() {
                             </button>
                             <button
                               type="button"
-                              disabled={stock < DEFAULT_WHOLESALE_MIN_ORDER_QTY}
+                              disabled={stock < minWholesaleQty}
                               onClick={() =>
                                 addToWholesaleCart(
                                   product.id,
-                                  DEFAULT_WHOLESALE_MIN_ORDER_QTY,
+                                  minWholesaleQty,
                                   activeVar?.id
                                 )
                               }
-                              title={`Quick add ${DEFAULT_WHOLESALE_MIN_ORDER_QTY} units`}
+                              title={`Quick add ${minWholesaleQty} units`}
                               className="px-3.5 py-2.5 text-xs font-semibold text-teal-800 border border-teal-200 bg-teal-50/40 hover:bg-teal-50 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                             >
-                              +{DEFAULT_WHOLESALE_MIN_ORDER_QTY} Pack
+                              +{minWholesaleQty} Pack
                             </button>
                           </>
                         )}
