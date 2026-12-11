@@ -127,6 +127,8 @@ const STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V1 = 'daratlas_variable_products_seed_v
 const STORAGE_KEY_VARIABLE_PRODUCTS_SEED_V2 = 'daratlas_variable_products_seed_v2';
 const STORAGE_KEY_WHOLESALE_PRICING_V1 = 'daratlas_wholesale_pricing_seed_v1';
 const STORAGE_KEY_CATEGORY_PRODUCTS_SEED_V1 = 'daratlas_category_products_seed_v1';
+const STORAGE_KEY_REMOVE_CRAFT_STORY_V1 = 'daratlas_remove_craft_story_v1';
+const STORAGE_KEY_SHIPPING_NO_TVA_V1 = 'daratlas_shipping_no_tva_v1';
 
 interface PersistedState {
   users: User[];
@@ -589,6 +591,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 : blk
             );
             localStorage.setItem(STORAGE_KEY_CATEGORY_PRODUCTS_SEED_V1, '1');
+          }
+
+          const alreadyRemovedCraftStory =
+            localStorage.getItem(STORAGE_KEY_REMOVE_CRAFT_STORY_V1) === '1';
+          if (!alreadyRemovedCraftStory) {
+            finalHomepageBlocks = finalHomepageBlocks.filter(
+              (blk) => blk.id !== 'blk-story' && blk.type !== 'craft_story'
+            );
+            localStorage.setItem(STORAGE_KEY_REMOVE_CRAFT_STORY_V1, '1');
+          }
+
+          const alreadyMigratedShippingNoTva =
+            localStorage.getItem(STORAGE_KEY_SHIPPING_NO_TVA_V1) === '1';
+          if (!alreadyMigratedShippingNoTva) {
+            mergedSettings = {
+              ...mergedSettings,
+              vatRate: 0,
+              freeShippingByQtyEnabled: true,
+              freeShippingMinQty:
+                typeof mergedSettings.freeShippingMinQty === 'number' &&
+                mergedSettings.freeShippingMinQty > 0
+                  ? mergedSettings.freeShippingMinQty
+                  : 5,
+              freeShippingThreshold:
+                mergedSettings.freeShippingThreshold === 800
+                  ? 0
+                  : mergedSettings.freeShippingThreshold,
+            };
+            localStorage.setItem(STORAGE_KEY_SHIPPING_NO_TVA_V1, '1');
           }
 
           setState({
@@ -1318,6 +1349,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         coupon,
         flatShippingFee: state.settings.flatShippingFee,
         freeShippingThreshold: state.settings.freeShippingThreshold,
+        freeShippingByQtyEnabled: state.settings.freeShippingByQtyEnabled,
+        freeShippingMinQty: state.settings.freeShippingMinQty,
         vatRate: state.settings.vatRate,
         paymentFee: 0,
       });
@@ -1340,6 +1373,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         coupon,
         flatShippingFee: state.settings.flatShippingFee,
         freeShippingThreshold: state.settings.freeShippingThreshold,
+        freeShippingByQtyEnabled: state.settings.freeShippingByQtyEnabled,
+        freeShippingMinQty: state.settings.freeShippingMinQty,
         vatRate: state.settings.vatRate,
         paymentFee: walletEval.effectivePaymentFee,
       });
@@ -1373,6 +1408,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const cashbackEval = calculateOrderCashback({
         subtotal: totals.subtotal,
         discount: totals.discount,
+        items: orderItems,
         priorQualifyingOrderCount: priorQualifyingCount,
         settings: state.settings,
         hasAccount: Boolean(buyerId),
@@ -1401,8 +1437,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           author: 'System',
           text: `Cashback reward of ${formatMoney(cashbackEval.cashbackAmount, 'MAD')} (${
             cashbackEval.cashbackType === 'percentage'
-              ? `${cashbackEval.rateOrAmount}%`
-              : `${cashbackEval.rateOrAmount} MAD fixed`
+              ? `${cashbackEval.rateOrAmount}% per item`
+              : `${cashbackEval.rateOrAmount} MAD / item × ${cashbackEval.itemCount} items`
           } · Order #${cashbackEval.orderSequence}) ${
             cashbackStatus === 'credited' ? 'credited to customer wallet' : 'pending payment confirmation'
           }.`,
@@ -1603,6 +1639,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         coupon,
         flatShippingFee: state.settings.flatShippingFee,
         freeShippingThreshold: state.settings.freeShippingThreshold,
+        freeShippingByQtyEnabled: state.settings.freeShippingByQtyEnabled,
+        freeShippingMinQty: state.settings.freeShippingMinQty,
         vatRate: state.settings.vatRate,
         paymentFee: 0,
       });
@@ -1625,6 +1663,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         coupon,
         flatShippingFee: state.settings.flatShippingFee,
         freeShippingThreshold: state.settings.freeShippingThreshold,
+        freeShippingByQtyEnabled: state.settings.freeShippingByQtyEnabled,
+        freeShippingMinQty: state.settings.freeShippingMinQty,
         vatRate: state.settings.vatRate,
         paymentFee: walletEval.effectivePaymentFee,
       });
@@ -1664,6 +1704,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const cashbackEval = calculateOrderCashback({
         subtotal: totals.subtotal,
         discount: totals.discount,
+        items: orderItems,
         priorQualifyingOrderCount: priorQualifyingCount,
         settings: state.settings,
         hasAccount: Boolean(buyerId),
@@ -1692,8 +1733,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           author: 'System',
           text: `Cashback reward of ${formatMoney(cashbackEval.cashbackAmount, 'MAD')} (${
             cashbackEval.cashbackType === 'percentage'
-              ? `${cashbackEval.rateOrAmount}%`
-              : `${cashbackEval.rateOrAmount} MAD fixed`
+              ? `${cashbackEval.rateOrAmount}% per item`
+              : `${cashbackEval.rateOrAmount} MAD / item × ${cashbackEval.itemCount} items`
           } · Order #${cashbackEval.orderSequence}) ${
             cashbackStatus === 'credited' ? 'credited to customer wallet' : 'pending payment confirmation'
           }.`,

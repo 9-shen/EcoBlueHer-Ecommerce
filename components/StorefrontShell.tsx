@@ -77,6 +77,7 @@ export function StorefrontShell({
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
   const cartSubtotal = cartLines.reduce((sum, l) => sum + l.lineTotal, 0);
+  const cartCount = cartLines.reduce((sum, l) => sum + l.quantity, 0);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-slate-900">
@@ -414,9 +415,17 @@ export function StorefrontShell({
                   </span>
                 </div>
                 <p className="mt-1.5 text-xs text-slate-500">
-                  {cartSubtotal >= state.settings.freeShippingThreshold
-                    ? 'Qualifies for complimentary delivery across Morocco.'
-                    : `Add ${formatMoney(state.settings.freeShippingThreshold - cartSubtotal, currency)} more for complimentary delivery.`}
+                  {state.settings.freeShippingByQtyEnabled && state.settings.freeShippingMinQty > 0
+                    ? cartCount > state.settings.freeShippingMinQty
+                      ? `Qualifies for free shipping (over ${state.settings.freeShippingMinQty} items)!`
+                      : `Add ${state.settings.freeShippingMinQty + 1 - cartCount} more ${state.settings.freeShippingMinQty + 1 - cartCount === 1 ? 'item' : 'items'} (over ${state.settings.freeShippingMinQty}) for free shipping.`
+                    : state.settings.freeShippingThreshold > 0
+                      ? cartSubtotal >= state.settings.freeShippingThreshold
+                        ? 'Qualifies for complimentary delivery across Morocco.'
+                        : `Add ${formatMoney(state.settings.freeShippingThreshold - cartSubtotal, currency)} more for complimentary delivery.`
+                      : state.settings.flatShippingFee === 0
+                        ? 'Complimentary delivery on all orders.'
+                        : `Standard shipping: ${formatMoney(state.settings.flatShippingFee, currency)}.`}
                 </p>
                 <Link
                   href="/checkout"

@@ -54,6 +54,8 @@ export interface OrderTotalsResult {
   tax: number;
   paymentFee: number;
   total: number;
+  totalQuantity: number;
+  freeShippingReason: 'quantity' | 'amount' | null;
 }
 
 export function calculateOrderTotals(params: {
@@ -61,11 +63,18 @@ export function calculateOrderTotals(params: {
   coupon?: Coupon | null;
   flatShippingFee: number;
   freeShippingThreshold: number;
-  vatRate: number;
+  freeShippingByQtyEnabled?: boolean;
+  freeShippingMinQty?: number;
+  shippingOverride?: number | null;
+  vatRate?: number;
   paymentFee?: number;
 }): OrderTotalsResult {
   const subtotal = roundMoney(
     params.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+  );
+  const totalQuantity = params.items.reduce(
+    (sum, item) => sum + Math.max(0, Math.floor(item.quantity)),
+    0
   );
 
   let discount = 0;
@@ -78,15 +87,51 @@ export function calculateOrderTotals(params: {
   }
 
   const netAfterDiscount = roundMoney(Math.max(0, subtotal - discount));
-  const shipping =
-    netAfterDiscount === 0 || netAfterDiscount >= params.freeShippingThreshold
-      ? 0
-      : roundMoney(params.flatShippingFee);
-  const tax = roundMoney((netAfterDiscount * params.vatRate) / 100);
+  const safeFlatShipping = roundMoney(Math.max(0, params.flatShippingFee || 0));
+  const minQtyThreshold = Math.max(0, Math.floor(params.freeShippingMinQty ?? 0));
+  const qualifiesFreeByQty =
+    Boolean(params.freeShippingByQtyEnabled) &&
+    minQtyThreshold > 0 &&
+    totalQuantity > minQtyThreshold;
+  const qualifiesFreeByAmount =
+    params.freeShippingThreshold > 0 && netAfterDiscount >= params.freeShippingThreshold;
+
+  let shipping = 0;
+  let freeShippingReason: 'quantity' | 'amount' | null = null;
+
+  if (netAfterDiscount > 0) {
+    if (
+      typeof params.shippingOverride === 'number' &&
+      Number.isFinite(params.shippingOverride) &&
+      params.shippingOverride >= 0
+    ) {
+      shipping = roundMoney(params.shippingOverride);
+    } else if (qualifiesFreeByQty) {
+      shipping = 0;
+      freeShippingReason = 'quantity';
+    } else if (qualifiesFreeByAmount) {
+      shipping = 0;
+      freeShippingReason = 'amount';
+    } else {
+      shipping = safeFlatShipping;
+    }
+  }
+
+  const effectiveVatRate = Math.max(0, params.vatRate ?? 0);
+  const tax = effectiveVatRate > 0 ? roundMoney((netAfterDiscount * effectiveVatRate) / 100) : 0;
   const paymentFee = roundMoney(params.paymentFee ?? 0);
   const total = roundMoney(netAfterDiscount + shipping + tax + paymentFee);
 
-  return { subtotal, discount, shipping, tax, paymentFee, total };
+  return {
+    subtotal,
+    discount,
+    shipping,
+    tax,
+    paymentFee,
+    total,
+    totalQuantity,
+    freeShippingReason,
+  };
 }
 
 /**

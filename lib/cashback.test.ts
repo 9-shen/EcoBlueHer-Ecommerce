@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   calculateCashbackPayoutSummary,
   calculateOrderCashback,
+  calculateOrderItemCashbackMap,
   countCustomerQualifyingOrders,
   formatCashbackRuleLabel,
   getCustomerCashbackStats,
@@ -62,24 +63,68 @@ test('2nd+ purchase receives percentage cashback on net subtotal after discount'
   assert.equal(fourthOrder.cashbackAmount, 48.75);
 });
 
-test('2nd+ purchase receives fixed cashback amount capped at net order base', () => {
-  const normalFixed = calculateOrderCashback({
+test('2nd+ purchase receives fixed cashback PER PRODUCT ITEM capped at net order base', () => {
+  const fourItemsFixed = calculateOrderCashback({
+    subtotal: 500,
+    discount: 0,
+    items: [
+      { quantity: 3, unitPrice: 100, total: 300 },
+      { quantity: 1, unitPrice: 200, total: 200 },
+    ],
+    priorQualifyingOrderCount: 1,
+    settings: { cashbackEnabled: true, cashbackType: 'fixed', cashbackValue: 5 },
+  });
+  assert.equal(fourItemsFixed.eligible, true);
+  assert.equal(fourItemsFixed.itemCount, 4);
+  assert.equal(fourItemsFixed.cashbackAmount, 20); // 5 MAD x 4 items = 20 MAD
+
+  const singleItemFixed = calculateOrderCashback({
     subtotal: 500,
     discount: 0,
     priorQualifyingOrderCount: 1,
     settings: { cashbackEnabled: true, cashbackType: 'fixed', cashbackValue: 75 },
   });
-  assert.equal(normalFixed.eligible, true);
-  assert.equal(normalFixed.cashbackAmount, 75);
+  assert.equal(singleItemFixed.eligible, true);
+  assert.equal(singleItemFixed.cashbackAmount, 75);
 
   const cappedFixed = calculateOrderCashback({
     subtotal: 40,
     discount: 0,
+    itemCount: 4,
     priorQualifyingOrderCount: 2,
-    settings: { cashbackEnabled: true, cashbackType: 'fixed', cashbackValue: 75 },
+    settings: { cashbackEnabled: true, cashbackType: 'fixed', cashbackValue: 25 },
   });
   assert.equal(cappedFixed.eligible, true);
   assert.equal(cappedFixed.cashbackAmount, 40);
+});
+
+test('2nd+ purchase percentage cashback calculates per product line and calculateOrderItemCashbackMap splits shares', () => {
+  const pctPerItem = calculateOrderCashback({
+    subtotal: 600,
+    discount: 60, // 10% order discount
+    items: [
+      { quantity: 2, unitPrice: 150, total: 300 },
+      { quantity: 1, unitPrice: 300, total: 300 },
+    ],
+    priorQualifyingOrderCount: 2,
+    settings: { cashbackEnabled: true, cashbackType: 'percentage', cashbackValue: 10 },
+  });
+  assert.equal(pctPerItem.eligible, true);
+  assert.equal(pctPerItem.itemCount, 3);
+  assert.equal(pctPerItem.cashbackAmount, 54); // 27 + 27
+
+  const fixedShares = calculateOrderItemCashbackMap({
+    subtotal: 500,
+    discount: 0,
+    cashbackAmount: 20,
+    cashbackType: 'fixed',
+    cashbackRateOrAmount: 5,
+    items: [
+      { productId: 'p1', title: 'Item A', sku: 'A', quantity: 3, unitPrice: 100, total: 300 },
+      { productId: 'p2', title: 'Item B', sku: 'B', quantity: 1, unitPrice: 200, total: 200 },
+    ],
+  });
+  assert.deepEqual(fixedShares, [15, 5]);
 });
 
 test('disabled cashback setting always returns 0 even on repeat orders', () => {
@@ -158,11 +203,11 @@ test('shouldCreditCashbackImmediately and sumCustomerCashbackEarned behave accur
 
   assert.equal(
     formatCashbackRuleLabel({ cashbackEnabled: true, cashbackType: 'percentage', cashbackValue: 5 }),
-    '5%'
+    '5% / item'
   );
   assert.equal(
     formatCashbackRuleLabel({ cashbackEnabled: true, cashbackType: 'fixed', cashbackValue: 50 }, 'MAD'),
-    '50.00 MAD fixed'
+    '50.00 MAD / item'
   );
   assert.equal(
     formatCashbackRuleLabel({ cashbackEnabled: false, cashbackType: 'fixed', cashbackValue: 50 }),

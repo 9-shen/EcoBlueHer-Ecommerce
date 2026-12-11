@@ -25,8 +25,15 @@ export interface CashbackEvaluation {
   isFirstOrder: boolean;
   cashbackType: CommissionValueType;
   rateOrAmount: number;
+  itemCount: number;
   netBase: number;
   cashbackAmount: number;
+}
+
+export interface CashbackLineItemInput {
+  quantity: number;
+  unitPrice?: number;
+  total?: number;
 }
 
 export type CashbackSettingsSlice = Pick<
@@ -72,23 +79,53 @@ export function countCustomerQualifyingOrders(params: {
 }
 
 /**
- * Calculates customer cashback for an order:
+ * Resolves total product units for per-item cashback calculations.
+ */
+export function resolveCashbackItemCount(
+  items?: CashbackLineItemInput[],
+  itemCount?: number
+): number {
+  if (items && items.length > 0) {
+    const units = items.reduce((sum, item) => sum + Math.max(0, Math.floor(item.quantity)), 0);
+    return Math.max(0, units);
+  }
+  if (typeof itemCount === 'number' && Number.isFinite(itemCount)) {
+    return Math.max(0, Math.floor(itemCount));
+  }
+  return 1;
+}
+
+/**
+ * Calculates customer cashback PER PRODUCT ITEM for an order:
  * - Disabled in settings => 0
  * - 1st purchase (priorQualifyingOrderCount === 0) => 0 (no cashback on first order)
- * - 2nd+ purchase (priorQualifyingOrderCount >= 1) => percentage of net order base OR fixed MAD (capped at net base)
+ * - 2nd+ purchase (priorQualifyingOrderCount >= 1):
+ *   - fixed mode: cashbackValue * totalUnits (e.g., 5 MAD * 4 items = 20 MAD, capped at net base)
+ *   - percentage mode: sum of (itemNetTotal * cashbackValue / 100) across each product line
  */
 export function calculateOrderCashback(params: {
   subtotal: number;
   discount?: number;
+  items?: CashbackLineItemInput[];
+  itemCount?: number;
   priorQualifyingOrderCount: number;
   settings: CashbackSettingsSlice;
   hasAccount?: boolean;
 }): CashbackEvaluation {
-  const { subtotal, discount = 0, priorQualifyingOrderCount, settings, hasAccount = true } = params;
+  const {
+    subtotal,
+    discount = 0,
+    items,
+    itemCount,
+    priorQualifyingOrderCount,
+    settings,
+    hasAccount = true,
+  } = params;
   const safePrior = Math.max(0, Math.floor(priorQualifyingOrderCount));
   const orderSequence = safePrior + 1;
   const isFirstOrder = orderSequence === 1;
   const netBase = roundMoney(Math.max(0, subtotal - discount));
+  const totalUnits = resolveCashbackItemCount(items, itemCount);
   const cashbackType: CommissionValueType =
     settings.cashbackType === 'fixed' ? 'fixed' : 'percentage';
   const rawValue = Number(settings.cashbackValue);
@@ -105,12 +142,13 @@ export function calculateOrderCashback(params: {
       isFirstOrder,
       cashbackType,
       rateOrAmount: clampedValue,
+      itemCount: totalUnits,
       netBase,
       cashbackAmount: 0,
     };
   }
 
-  if (clampedValue <= 0 || netBase <= 0) {
+  if (clampedValue <= 0 || netBase <= 0 || totalUnits <= 0) {
     return {
       enabled: true,
       eligible: false,
@@ -119,6 +157,7 @@ export function calculateOrderCashback(params: {
       isFirstOrder,
       cashbackType,
       rateOrAmount: clampedValue,
+      itemCount: totalUnits,
       netBase,
       cashbackAmount: 0,
     };
@@ -133,6 +172,7 @@ export function calculateOrderCashback(params: {
       isFirstOrder,
       cashbackType,
       rateOrAmount: clampedValue,
+      itemCount: totalUnits,
       netBase,
       cashbackAmount: 0,
     };
@@ -147,15 +187,30 @@ export function calculateOrderCashback(params: {
       isFirstOrder: true,
       cashbackType,
       rateOrAmount: clampedValue,
+      itemCount: totalUnits,
       netBase,
       cashbackAmount: 0,
     };
   }
 
-  const cashbackAmount =
-    cashbackType === 'percentage'
-      ? roundMoney((netBase * clampedValue) / 100)
-      : roundMoney(Math.min(clampedValue, netBase));
+  let cashbackAmount = 0;
+  if (cashbackType === 'fixed') {
+    cashbackAmount = roundMoney(Math.min(clampedValue * totalUnits, netBase));
+  } else if (items && items.length > 0 && subtotal > 0) {
+    const discountRatio = netBase / subtotal;
+    const sumPerProduct = items.reduce((sum, item) => {
+      const qty = Math.max(0, Math.floor(item.quantity));
+      const lineTotal =
+        typeof item.total === 'number'
+          ? item.total
+          : (item.unitPrice ?? 0) * qty;
+      const lineNet = lineTotal * discountRatio;
+      return sum + roundMoney((lineNet * clampedValue) / 100);
+    }, 0);
+    cashbackAmount = roundMoney(sumPerProduct);
+  } else {
+    cashbackAmount = roundMoney((netBase * clampedValue) / 100);
+  }
 
   return {
     enabled: true,
@@ -165,9 +220,45 @@ export function calculateOrderCashback(params: {
     isFirstOrder: false,
     cashbackType,
     rateOrAmount: clampedValue,
+    itemCount: totalUnits,
     netBase,
     cashbackAmount,
   };
+}
+
+/**
+ * Computes per-item cashback attribution for display on order details pages.
+ */
+export function calculateOrderItemCashbackMap(
+  order: Pick<
+    Order,
+    'items' | 'subtotal' | 'discount' | 'cashbackAmount' | 'cashbackType' | 'cashbackRateOrAmount'
+  >
+): number[] {
+  const totalCashback = order.cashbackAmount ?? 0;
+  if (totalCashback <= 0 || order.items.length === 0) {
+    return order.items.map(() => 0);
+  }
+
+  const rate = order.cashbackRateOrAmount ?? 0;
+  if (order.cashbackType === 'fixed' && rate > 0) {
+    const rawPerLine = order.items.map((item) => roundMoney(rate * Math.max(0, item.quantity)));
+    const rawSum = rawPerLine.reduce((s, v) => s + v, 0);
+    if (rawSum <= 0) return order.items.map(() => 0);
+    if (Math.abs(rawSum - totalCashback) < 0.01) return rawPerLine;
+    // Scale proportionally if capped at net base or older flat-per-order record
+    const ratio = totalCashback / rawSum;
+    return rawPerLine.map((v) => roundMoney(v * ratio));
+  }
+
+  const netBase = Math.max(0, order.subtotal - order.discount);
+  const discountRatio = order.subtotal > 0 ? netBase / order.subtotal : 1;
+  if (rate > 0) {
+    return order.items.map((item) => roundMoney((item.total * discountRatio * rate) / 100));
+  }
+
+  const totalUnits = order.items.reduce((s, i) => s + Math.max(0, i.quantity), 0) || 1;
+  return order.items.map((item) => roundMoney((totalCashback * item.quantity) / totalUnits));
 }
 
 /**
@@ -194,9 +285,9 @@ export function formatCashbackRuleLabel(
   const val = Number(settings.cashbackValue) || 0;
   if (val <= 0) return '0.00 MAD';
   if (settings.cashbackType === 'fixed') {
-    return `${formatMoney(val, currency)} fixed`;
+    return `${formatMoney(val, currency)} / item`;
   }
-  return `${val}%`;
+  return `${val}% / item`;
 }
 
 /**

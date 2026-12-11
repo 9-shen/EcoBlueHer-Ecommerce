@@ -24,6 +24,7 @@ import { useApp } from '@/lib/store';
 export default function AccountCashbackPage() {
   const { state, currentUser, currency } = useApp();
   const [estimatorSubtotal, setEstimatorSubtotal] = useState('1000');
+  const [estimatorItems, setEstimatorItems] = useState('4');
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'credited' | 'pending' | 'reversed'>(
@@ -60,13 +61,16 @@ export default function AccountCashbackPage() {
   if (!currentUser || !cashbackStats) return null;
 
   const sampleSubtotal = Math.max(0, Number(estimatorSubtotal) || 0);
+  const sampleItemCount = Math.max(1, Math.floor(Number(estimatorItems) || 1));
   const nextOrderEval = calculateOrderCashback({
     subtotal: sampleSubtotal,
+    itemCount: sampleItemCount,
     priorQualifyingOrderCount: cashbackStats.qualifyingOrderCount,
     settings: state.settings,
   });
   const repeatOrderEval = calculateOrderCashback({
     subtotal: sampleSubtotal,
+    itemCount: sampleItemCount,
     priorQualifyingOrderCount: Math.max(1, cashbackStats.qualifyingOrderCount),
     settings: state.settings,
   });
@@ -246,26 +250,46 @@ export default function AccountCashbackPage() {
           <div>
             <h2 className="text-base font-semibold text-slate-900">Cashback Reward Estimator</h2>
             <p className="mt-1 text-xs text-slate-500">
-              Enter an order subtotal in MAD to preview your exact cashback credit before shopping.
+              Cashback is calculated per product item. Enter item count and subtotal to preview
+              your wallet reward.
             </p>
 
-            <div className="mt-4">
-              <label
-                htmlFor="cashback-estimator-subtotal"
-                className="block text-xs font-medium text-slate-700 mb-1"
-              >
-                Estimated Order Subtotal (MAD)
-              </label>
-              <input
-                id="cashback-estimator-subtotal"
-                data-testid="cashback-estimator-input"
-                type="number"
-                min="0"
-                step="50"
-                value={estimatorSubtotal}
-                onChange={(e) => setEstimatorSubtotal(e.target.value)}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
-              />
+            <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="cashback-estimator-items"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Number of Product Items
+                </label>
+                <input
+                  id="cashback-estimator-items"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={estimatorItems}
+                  onChange={(e) => setEstimatorItems(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="cashback-estimator-subtotal"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  Estimated Subtotal (MAD)
+                </label>
+                <input
+                  id="cashback-estimator-subtotal"
+                  data-testid="cashback-estimator-input"
+                  type="number"
+                  min="0"
+                  step="50"
+                  value={estimatorSubtotal}
+                  onChange={(e) => setEstimatorSubtotal(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-md"
+                />
+              </div>
             </div>
 
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -287,12 +311,14 @@ export default function AccountCashbackPage() {
                     ? '1st order unlocks cashback for Order #2'
                     : nextOrderEval.reason === 'disabled'
                       ? 'Program paused'
-                      : `Based on ${ruleLabel} rule`}
+                      : `Based on ${ruleLabel} × ${sampleItemCount} items`}
                 </p>
               </div>
 
               <div className="border border-teal-200 rounded-lg p-3.5 bg-teal-50/30">
-                <p className="text-xs text-slate-600">Repeat Order (Order #2+)</p>
+                <p className="text-xs text-slate-600">
+                  Repeat Order ({sampleItemCount} items)
+                </p>
                 <p
                   data-testid="cashback-estimator-repeat"
                   className="mt-1.5 font-mono tabular-nums text-xl font-semibold text-teal-800"
@@ -302,8 +328,8 @@ export default function AccountCashbackPage() {
                 <p className="mt-1 text-[11px] text-slate-500">
                   {state.settings.cashbackEnabled
                     ? state.settings.cashbackType === 'fixed'
-                      ? `Flat ${formatMoney(state.settings.cashbackValue, currency)} per order`
-                      : `${state.settings.cashbackValue}% of net subtotal`
+                      ? `${formatMoney(state.settings.cashbackValue, currency)} × ${sampleItemCount} items`
+                      : `${state.settings.cashbackValue}% per item across ${sampleItemCount} items`
                     : 'Program paused'}
                 </p>
               </div>
@@ -312,7 +338,7 @@ export default function AccountCashbackPage() {
 
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
             <span className="text-xs text-slate-500">
-              Cashback applies on net subtotal after promo discounts.
+              Cashback applies per product item on net subtotal after promo discounts.
             </span>
             <Link
               href="/shop"

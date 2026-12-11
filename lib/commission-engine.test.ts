@@ -20,9 +20,11 @@ const baseSettings: StoreSettings = {
   address: 'Casablanca, Morocco',
   currency: 'MAD',
   language: 'en',
-  vatRate: 20,
+  vatRate: 0,
   flatShippingFee: 45,
-  freeShippingThreshold: 800,
+  freeShippingThreshold: 0,
+  freeShippingByQtyEnabled: true,
+  freeShippingMinQty: 5,
   guestCheckoutEnabled: true,
   maxImageUploadSizeMb: 1,
   affiliateEnabled: true,
@@ -266,7 +268,71 @@ test('Order totals calculation handles coupons, free shipping threshold, and VAT
     vatRate: 20,
   });
   assert.equal(freeShip.shipping, 0);
+  assert.equal(freeShip.freeShippingReason, 'amount');
   assert.equal(freeShip.total, 1080);
+});
+
+test('Order totals default to 0 VAT and support flexible shipping fee + free shipping over N items', () => {
+  // 5 items is NOT over 5 -> charges flexible shipping fee (60 MAD), 0 VAT
+  const exactFive = calculateOrderTotals({
+    items: [
+      { unitPrice: 100, quantity: 3 },
+      { unitPrice: 200, quantity: 2 },
+    ],
+    flatShippingFee: 60,
+    freeShippingThreshold: 0,
+    freeShippingByQtyEnabled: true,
+    freeShippingMinQty: 5,
+    vatRate: 0,
+  });
+  assert.equal(exactFive.totalQuantity, 5);
+  assert.equal(exactFive.tax, 0);
+  assert.equal(exactFive.shipping, 60);
+  assert.equal(exactFive.freeShippingReason, null);
+  assert.equal(exactFive.total, 760);
+
+  // 6 items IS over 5 -> free shipping by quantity, 0 VAT
+  const overFive = calculateOrderTotals({
+    items: [
+      { unitPrice: 100, quantity: 4 },
+      { unitPrice: 200, quantity: 2 },
+    ],
+    flatShippingFee: 60,
+    freeShippingThreshold: 0,
+    freeShippingByQtyEnabled: true,
+    freeShippingMinQty: 5,
+    vatRate: 0,
+  });
+  assert.equal(overFive.totalQuantity, 6);
+  assert.equal(overFive.tax, 0);
+  assert.equal(overFive.shipping, 0);
+  assert.equal(overFive.freeShippingReason, 'quantity');
+  assert.equal(overFive.total, 800);
+
+  // Flexible custom threshold: over 3 items -> 4 items is free
+  const overThree = calculateOrderTotals({
+    items: [{ unitPrice: 120, quantity: 4 }],
+    flatShippingFee: 35,
+    freeShippingThreshold: 0,
+    freeShippingByQtyEnabled: true,
+    freeShippingMinQty: 3,
+  });
+  assert.equal(overThree.tax, 0);
+  assert.equal(overThree.shipping, 0);
+  assert.equal(overThree.freeShippingReason, 'quantity');
+  assert.equal(overThree.total, 480);
+
+  // Manual shippingOverride takes precedence over flat/free rules
+  const overridden = calculateOrderTotals({
+    items: [{ unitPrice: 120, quantity: 8 }],
+    flatShippingFee: 35,
+    freeShippingThreshold: 0,
+    freeShippingByQtyEnabled: true,
+    freeShippingMinQty: 5,
+    shippingOverride: 25,
+  });
+  assert.equal(overridden.shipping, 25);
+  assert.equal(overridden.total, 985);
 });
 
 test('MLM tree builder computes multi-level sales and summaries', () => {

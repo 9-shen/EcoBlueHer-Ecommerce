@@ -91,6 +91,8 @@ export default function WholesaleCheckoutPage() {
     coupon: null,
     flatShippingFee: state.settings.flatShippingFee,
     freeShippingThreshold: state.settings.freeShippingThreshold,
+    freeShippingByQtyEnabled: state.settings.freeShippingByQtyEnabled,
+    freeShippingMinQty: state.settings.freeShippingMinQty,
     vatRate: state.settings.vatRate,
     paymentFee: 0,
   });
@@ -112,6 +114,8 @@ export default function WholesaleCheckoutPage() {
     coupon: null,
     flatShippingFee: state.settings.flatShippingFee,
     freeShippingThreshold: state.settings.freeShippingThreshold,
+    freeShippingByQtyEnabled: state.settings.freeShippingByQtyEnabled,
+    freeShippingMinQty: state.settings.freeShippingMinQty,
     vatRate: state.settings.vatRate,
     paymentFee: walletEval.effectivePaymentFee,
   });
@@ -129,6 +133,11 @@ export default function WholesaleCheckoutPage() {
   const cashbackPreview = calculateOrderCashback({
     subtotal: totals.subtotal,
     discount: totals.discount,
+    items: summary.lines.map((l) => ({
+      quantity: l.quantity,
+      unitPrice: l.wholesaleUnitPrice,
+      total: l.lineTotal,
+    })),
     priorQualifyingOrderCount: priorQualifyingOrders,
     settings: state.settings,
     hasAccount: Boolean(currentUser),
@@ -722,15 +731,21 @@ export default function WholesaleCheckoutPage() {
             <div className="flex justify-between text-slate-600">
               <span>Shipping</span>
               <span className="font-mono tabular-nums text-slate-900">
-                {totals.shipping === 0 ? 'Free' : formatMoney(totals.shipping, currency)}
+                {totals.shipping === 0
+                  ? totals.freeShippingReason === 'quantity'
+                    ? `Free (Over ${state.settings.freeShippingMinQty} items)`
+                    : 'Free'
+                  : formatMoney(totals.shipping, currency)}
               </span>
             </div>
-            <div className="flex justify-between text-slate-600">
-              <span>VAT ({state.settings.vatRate}%)</span>
-              <span className="font-mono tabular-nums text-slate-900">
-                {formatMoney(totals.tax, currency)}
-              </span>
-            </div>
+            {totals.tax > 0 && (
+              <div className="flex justify-between text-slate-600">
+                <span>VAT ({state.settings.vatRate}%)</span>
+                <span className="font-mono tabular-nums text-slate-900">
+                  {formatMoney(totals.tax, currency)}
+                </span>
+              </div>
+            )}
             {totals.paymentFee > 0 && (
               <div className="flex justify-between text-slate-600">
                 <span>Payment Fee</span>

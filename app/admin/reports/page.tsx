@@ -56,7 +56,7 @@ export default function AdminReportsPage() {
             Analytics & Financial Reports
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-            Sales revenue, taxes, affiliate conversions, Referral tier payouts, and outstanding
+            Sales revenue, shipping, affiliate conversions, Referral tier payouts, and outstanding
             wallet liabilities.
           </p>
         </div>
@@ -80,9 +80,9 @@ export default function AdminReportsPage() {
           </p>
         </div>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5">
-          <p className="text-xs text-slate-500">VAT & Shipping Collected</p>
+          <p className="text-xs text-slate-500">Shipping Collected</p>
           <p className="mt-1.5 font-mono tabular-nums text-xl font-semibold">
-            {formatMoney(taxCollected + shippingCollected, currency)}
+            {formatMoney(shippingCollected, currency)}
           </p>
         </div>
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5">

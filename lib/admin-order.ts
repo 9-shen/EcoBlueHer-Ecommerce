@@ -49,6 +49,7 @@ export interface CreateAdminOrderInput {
     line1: string;
     postalCode: string;
   };
+  shippingOverride?: number | null;
   adminNote?: string;
 }
 
@@ -242,6 +243,9 @@ export function buildAdminAssignedOrder(params: BuildAdminOrderParams): BuildAdm
     coupon,
     flatShippingFee: settings.flatShippingFee,
     freeShippingThreshold: settings.freeShippingThreshold,
+    freeShippingByQtyEnabled: settings.freeShippingByQtyEnabled,
+    freeShippingMinQty: settings.freeShippingMinQty,
+    shippingOverride: input.shippingOverride,
     vatRate: settings.vatRate,
     paymentFee: gateway.fee,
   });
@@ -286,6 +290,7 @@ export function buildAdminAssignedOrder(params: BuildAdminOrderParams): BuildAdm
   const cashbackEval = calculateOrderCashback({
     subtotal: totals.subtotal,
     discount: totals.discount,
+    items: orderItems,
     priorQualifyingOrderCount: priorQualifyingCount,
     settings,
     hasAccount: true,
@@ -303,8 +308,8 @@ export function buildAdminAssignedOrder(params: BuildAdminOrderParams): BuildAdm
       author: 'System',
       text: `Cashback reward of ${formatMoney(cashbackEval.cashbackAmount, 'MAD')} (${
         cashbackEval.cashbackType === 'percentage'
-          ? `${cashbackEval.rateOrAmount}%`
-          : `${cashbackEval.rateOrAmount} MAD fixed`
+          ? `${cashbackEval.rateOrAmount}% per item`
+          : `${cashbackEval.rateOrAmount} MAD / item × ${cashbackEval.itemCount} items`
       } · Order #${cashbackEval.orderSequence}) ${
         cashbackStatus === 'credited' ? 'credited to customer wallet' : 'pending confirmation'
       }.`,

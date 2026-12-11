@@ -396,9 +396,11 @@ export interface StoreSettings {
   address: string;
   currency: CurrencyCode;
   language: LanguageCode;
-  vatRate: number; // %
+  vatRate: number; // % (0 by default — no TVA)
   flatShippingFee: number;
-  freeShippingThreshold: number;
+  freeShippingThreshold: number; // optional order amount threshold (0 = disabled)
+  freeShippingByQtyEnabled: boolean;
+  freeShippingMinQty: number; // free shipping when total item quantity > this number
   guestCheckoutEnabled: boolean;
   maxImageUploadSizeMb: number;
   // Affiliate settings

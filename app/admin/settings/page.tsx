@@ -28,8 +28,13 @@ export default function AdminSettingsPage() {
   const [address, setAddress] = useState(state.settings.address);
   const [currency, setCurrency] = useState<CurrencyCode>(state.settings.currency || 'MAD');
   const [converterMad, setConverterMad] = useState('1000');
-  const [vatRate, setVatRate] = useState(String(state.settings.vatRate));
   const [flatShippingFee, setFlatShippingFee] = useState(String(state.settings.flatShippingFee));
+  const [freeShippingByQtyEnabled, setFreeShippingByQtyEnabled] = useState(
+    state.settings.freeShippingByQtyEnabled ?? true
+  );
+  const [freeShippingMinQty, setFreeShippingMinQty] = useState(
+    String(state.settings.freeShippingMinQty ?? 5)
+  );
   const [freeShippingThreshold, setFreeShippingThreshold] = useState(
     String(state.settings.freeShippingThreshold)
   );
@@ -41,6 +46,7 @@ export default function AdminSettingsPage() {
   const [cashbackTypeDraft, setCashbackTypeDraft] = useState<CommissionValueType | null>(null);
   const [cashbackValueDraft, setCashbackValueDraft] = useState<string | null>(null);
   const [cashbackPreviewMad, setCashbackPreviewMad] = useState('1000');
+  const [cashbackPreviewItems, setCashbackPreviewItems] = useState('4');
 
   const cashbackEnabled = cashbackEnabledDraft ?? state.settings.cashbackEnabled ?? true;
   const cashbackType = cashbackTypeDraft ?? state.settings.cashbackType ?? 'percentage';
@@ -57,8 +63,10 @@ export default function AdminSettingsPage() {
     cashbackType === 'percentage' ? Math.min(100, parsedCashbackVal) : parsedCashbackVal;
 
   const cashbackPreviewSample = Math.max(0, Number(cashbackPreviewMad) || 0);
+  const cashbackPreviewItemCount = Math.max(1, Math.floor(Number(cashbackPreviewItems) || 1));
   const cashbackPreviewFirst = calculateOrderCashback({
     subtotal: cashbackPreviewSample,
+    itemCount: cashbackPreviewItemCount,
     priorQualifyingOrderCount: 0,
     settings: {
       cashbackEnabled,
@@ -68,6 +76,7 @@ export default function AdminSettingsPage() {
   });
   const cashbackPreviewRepeat = calculateOrderCashback({
     subtotal: cashbackPreviewSample,
+    itemCount: cashbackPreviewItemCount,
     priorQualifyingOrderCount: 1,
     settings: {
       cashbackEnabled,
@@ -79,15 +88,18 @@ export default function AdminSettingsPage() {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     const parsedMaxMb = Number(maxImageUploadSizeMb);
+    const parsedMinQty = Math.max(1, Math.floor(Number(freeShippingMinQty) || 5));
     updateSettings({
       storeName: storeName.trim() || 'ecoblueher',
       supportEmail,
       phone,
       address,
       currency,
-      vatRate: Number(vatRate) || 0,
-      flatShippingFee: Number(flatShippingFee) || 0,
-      freeShippingThreshold: Number(freeShippingThreshold) || 0,
+      vatRate: 0,
+      flatShippingFee: Math.max(0, Number(flatShippingFee) || 0),
+      freeShippingThreshold: Math.max(0, Number(freeShippingThreshold) || 0),
+      freeShippingByQtyEnabled,
+      freeShippingMinQty: parsedMinQty,
       guestCheckoutEnabled: guestCheckout,
       maxImageUploadSizeMb: Number.isFinite(parsedMaxMb) && parsedMaxMb > 0 ? parsedMaxMb : 1,
       cashbackEnabled,
@@ -111,8 +123,8 @@ export default function AdminSettingsPage() {
             Store Settings
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-            Store identity, default currency, shipping & VAT rules, SMTP email configuration, and
-            prototype storage reset.
+            Store identity, default currency, flexible shipping rules, per-product cashback, SMTP
+            email configuration, and prototype storage reset.
           </p>
         </div>
 
@@ -132,7 +144,7 @@ export default function AdminSettingsPage() {
           [
             { id: 'general', label: 'General & Media' },
             { id: 'currency', label: 'Currency & Rates' },
-            { id: 'shipping', label: 'Shipping, VAT & Checkout' },
+            { id: 'shipping', label: 'Shipping & Checkout' },
             { id: 'cashback', label: 'Cashback' },
             { id: 'smtp', label: 'SMTP & Email Templates' },
           ] as const
@@ -412,47 +424,130 @@ export default function AdminSettingsPage() {
         )}
 
         {tab === 'shipping' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div>
-                <label htmlFor="set-vat" className="block text-xs font-medium mb-1">
-                  VAT Percentage (%)
-                </label>
-                <input
-                  id="set-vat"
-                  type="number"
-                  min="0"
-                  max="50"
-                  value={vatRate}
-                  onChange={(e) => setVatRate(e.target.value)}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
-                />
-              </div>
+          <div className="space-y-6" data-testid="settings-shipping-panel">
+            <div className="pb-4 border-b border-slate-100 dark:border-slate-800">
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Flexible Shipping Pricing & Free Shipping Rules
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                VAT/TVA is disabled (0%). Set your flexible shipping price and control how many
+                items qualify an order for free delivery.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label htmlFor="set-ship-fee" className="block text-xs font-medium mb-1">
-                  Flat Shipping Rate (MAD)
+                  Shipping Price (MAD)
                 </label>
                 <input
                   id="set-ship-fee"
+                  data-testid="shipping-fee-input"
                   type="number"
                   min="0"
+                  step="1"
                   value={flatShippingFee}
                   onChange={(e) => setFlatShippingFee(e.target.value)}
                   className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
                 />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Flexible delivery fee charged when free shipping conditions are not met. Set 0 for
+                  always-free delivery.
+                </p>
               </div>
+
               <div>
                 <label htmlFor="set-free-ship" className="block text-xs font-medium mb-1">
-                  Free Shipping Over (MAD)
+                  Optional: Free Shipping Over Order Total (MAD)
                 </label>
                 <input
                   id="set-free-ship"
                   type="number"
                   min="0"
+                  step="10"
                   value={freeShippingThreshold}
                   onChange={(e) => setFreeShippingThreshold(e.target.value)}
                   className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
                 />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Leave at 0 to disable order-amount free shipping and rely on item quantity only.
+                </p>
+              </div>
+            </div>
+
+            {/* Quantity-based Free Shipping */}
+            <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Free Shipping by Item Quantity
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Automatically waive shipping when total cart quantity exceeds your threshold.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer shrink-0">
+                  <input
+                    id="set-free-ship-qty-enabled"
+                    data-testid="free-ship-qty-toggle"
+                    type="checkbox"
+                    checked={freeShippingByQtyEnabled}
+                    onChange={(e) => setFreeShippingByQtyEnabled(e.target.checked)}
+                    className="w-4 h-4 accent-teal-800 cursor-pointer"
+                  />
+                  <span>{freeShippingByQtyEnabled ? 'Enabled' : 'Disabled'}</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                <div>
+                  <label htmlFor="set-free-ship-min-qty" className="block text-xs font-medium mb-1">
+                    Free Shipping When Quantity Exceeds (Items)
+                  </label>
+                  <input
+                    id="set-free-ship-min-qty"
+                    data-testid="free-ship-min-qty-input"
+                    type="number"
+                    min="1"
+                    step="1"
+                    disabled={!freeShippingByQtyEnabled}
+                    value={freeShippingMinQty}
+                    onChange={(e) => setFreeShippingMinQty(e.target.value)}
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 disabled:opacity-50"
+                  />
+                </div>
+
+                <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs space-y-1">
+                  <p className="font-semibold text-slate-900 dark:text-slate-100">
+                    Live Shipping Rule Preview
+                  </p>
+                  {freeShippingByQtyEnabled ? (
+                    <p className="text-slate-600 dark:text-slate-400">
+                      Orders with{' '}
+                      <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                        1–{Math.max(1, Math.floor(Number(freeShippingMinQty) || 5))} items
+                      </span>{' '}
+                      pay{' '}
+                      <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                        {formatMoney(Math.max(0, Number(flatShippingFee) || 0), activeCurrency, exchangeRates.rates)}
+                      </span>
+                      . Orders with{' '}
+                      <span className="font-mono font-semibold text-teal-800 dark:text-teal-400">
+                        more than {Math.max(1, Math.floor(Number(freeShippingMinQty) || 5))} items (
+                        {Math.max(1, Math.floor(Number(freeShippingMinQty) || 5)) + 1}+)
+                      </span>{' '}
+                      ship <span className="font-semibold text-teal-800 dark:text-teal-400">FREE</span>.
+                    </p>
+                  ) : (
+                    <p className="text-slate-600 dark:text-slate-400">
+                      Quantity-based free shipping is disabled. Flat fee of{' '}
+                      <span className="font-mono font-semibold text-slate-900 dark:text-white">
+                        {formatMoney(Math.max(0, Number(flatShippingFee) || 0), activeCurrency, exchangeRates.rates)}
+                      </span>{' '}
+                      applies.
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -472,11 +567,11 @@ export default function AdminSettingsPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Customer Loyalty Cashback
+                  Per-Product Customer Loyalty Cashback
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Reward returning customers with wallet cashback starting from their 2nd order.
-                  First-time orders always earn 0.00 MAD.
+                  Reward returning customers with wallet cashback calculated on each product item
+                  starting from their 2nd order. First-time orders always earn 0.00 MAD.
                 </p>
               </div>
               <label className="inline-flex items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer shrink-0">
@@ -505,21 +600,21 @@ export default function AdminSettingsPage() {
                   onChange={(e) => setCashbackTypeDraft(e.target.value as CommissionValueType)}
                   className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 disabled:opacity-50"
                 >
-                  <option value="percentage">Percentage (%) of Order Subtotal</option>
-                  <option value="fixed">Fixed Amount (MAD) per Order</option>
+                  <option value="fixed">Fixed Amount (MAD) per Product Item</option>
+                  <option value="percentage">Percentage (%) per Product Item</option>
                 </select>
                 <p className="mt-1 text-[11px] text-slate-500">
                   {cashbackType === 'percentage'
-                    ? 'Calculated as a percentage of the net order subtotal after promo discounts.'
-                    : 'Flat MAD amount credited to the customer wallet (capped at order subtotal).'}
+                    ? 'Calculated per product line after discounts and summed for the order.'
+                    : 'Multiplied by total product items (e.g. 5 MAD × 4 items = 20 MAD, capped at subtotal).'}
                 </p>
               </div>
 
               <div>
                 <label htmlFor="set-cashback-value" className="block text-xs font-medium mb-1">
                   {cashbackType === 'percentage'
-                    ? 'Cashback Percentage (%)'
-                    : 'Fixed Cashback Amount (MAD)'}
+                    ? 'Cashback Percentage per Product (%)'
+                    : 'Fixed Cashback per Product Item (MAD)'}
                 </label>
                 <div className="relative">
                   <input
@@ -532,10 +627,10 @@ export default function AdminSettingsPage() {
                     disabled={!cashbackEnabled}
                     value={cashbackValue}
                     onChange={(e) => setCashbackValueDraft(e.target.value)}
-                    className="w-full pl-3 pr-14 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 disabled:opacity-50"
+                    className="w-full pl-3 pr-20 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 disabled:opacity-50"
                   />
                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400 pointer-events-none">
-                    {cashbackType === 'percentage' ? '%' : 'MAD'}
+                    {cashbackType === 'percentage' ? '% / item' : 'MAD / item'}
                   </span>
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
@@ -549,25 +644,42 @@ export default function AdminSettingsPage() {
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
                   <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                    Cashback Rule Simulator
+                    Per-Product Cashback Simulator
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    Preview how customer orders are rewarded before saving.
+                    Preview how orders with multiple items are rewarded before saving.
                   </p>
                 </div>
-                <div className="w-full sm:w-44">
-                  <label htmlFor="cashback-sim-mad" className="block text-[11px] text-slate-500 mb-1">
-                    Sample Order Subtotal (MAD)
-                  </label>
-                  <input
-                    id="cashback-sim-mad"
-                    type="number"
-                    min="0"
-                    step="50"
-                    value={cashbackPreviewMad}
-                    onChange={(e) => setCashbackPreviewMad(e.target.value)}
-                    className="w-full px-3 py-1.5 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
-                  />
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="w-32">
+                    <label htmlFor="cashback-sim-items" className="block text-[11px] text-slate-500 mb-1">
+                      Items Quantity
+                    </label>
+                    <input
+                      id="cashback-sim-items"
+                      data-testid="cashback-sim-items-input"
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={cashbackPreviewItems}
+                      onChange={(e) => setCashbackPreviewItems(e.target.value)}
+                      className="w-full px-3 py-1.5 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                    />
+                  </div>
+                  <div className="w-40">
+                    <label htmlFor="cashback-sim-mad" className="block text-[11px] text-slate-500 mb-1">
+                      Order Subtotal (MAD)
+                    </label>
+                    <input
+                      id="cashback-sim-mad"
+                      type="number"
+                      min="0"
+                      step="50"
+                      value={cashbackPreviewMad}
+                      onChange={(e) => setCashbackPreviewMad(e.target.value)}
+                      className="w-full px-3 py-1.5 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -593,7 +705,7 @@ export default function AdminSettingsPage() {
                 <div className="bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-900 rounded-lg p-3.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-slate-900 dark:text-slate-100">
-                      2nd+ Purchase (Order #2+)
+                      2nd+ Purchase ({cashbackPreviewItemCount} items)
                     </span>
                     <span className="text-[11px] font-medium text-teal-800 dark:text-teal-400">
                       {cashbackEnabled ? 'Wallet Credit' : 'Disabled'}
@@ -608,8 +720,8 @@ export default function AdminSettingsPage() {
                   <p className="mt-0.5 text-[11px] text-slate-500">
                     {cashbackEnabled
                       ? cashbackType === 'percentage'
-                        ? `${clampedCashbackVal}% of ${formatMoney(cashbackPreviewSample, activeCurrency, exchangeRates.rates)}`
-                        : `Fixed ${formatMoney(clampedCashbackVal, activeCurrency, exchangeRates.rates)} reward per repeat order`
+                        ? `${clampedCashbackVal}% per product across ${cashbackPreviewItemCount} items (${formatMoney(cashbackPreviewSample, activeCurrency, exchangeRates.rates)})`
+                        : `${formatMoney(clampedCashbackVal, activeCurrency, exchangeRates.rates)} × ${cashbackPreviewItemCount} items`
                       : 'Enable cashback above to reward returning buyers.'}
                   </p>
                 </div>

@@ -83,7 +83,7 @@ export default function AdminDashboardPage() {
           <p className="mt-2 font-mono tabular-nums text-xl font-semibold text-slate-900 dark:text-white">
             {formatMoney(avgOrderValue, currency)}
           </p>
-          <p className="mt-1 text-xs text-slate-500">VAT inclusive</p>
+          <p className="mt-1 text-xs text-slate-500">Across completed & active orders</p>
         </div>
 
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5">

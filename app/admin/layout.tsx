@@ -81,13 +81,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         ? 'Edit Product'
         : pathname === '/admin/orders/new'
           ? 'New Order'
-          : pathname === '/admin/customers/new'
-            ? 'New Customer'
-            : pathname.startsWith('/admin/customers/') && pathname.endsWith('/edit')
-              ? 'Edit Customer'
-              : pathname.startsWith('/admin/customers/')
-                ? 'Customer Profile'
-                : (ADMIN_NAV.find((item) => item.href === pathname)?.label ?? 'Dashboard');
+          : pathname.startsWith('/admin/orders/')
+            ? 'Order Details'
+            : pathname === '/admin/customers/new'
+              ? 'New Customer'
+              : pathname.startsWith('/admin/customers/') && pathname.endsWith('/edit')
+                ? 'Edit Customer'
+                : pathname.startsWith('/admin/customers/')
+                  ? 'Customer Profile'
+                  : (ADMIN_NAV.find((item) => item.href === pathname)?.label ?? 'Dashboard');
 
   if (!hydrated) {
     return (

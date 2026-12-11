@@ -23,6 +23,7 @@ export default function AdminCashbackProgramPage() {
   const [typeDraft, setTypeDraft] = useState<CommissionValueType | null>(null);
   const [valueDraft, setValueDraft] = useState<string | null>(null);
   const [previewSubtotal, setPreviewSubtotal] = useState('1000');
+  const [previewItems, setPreviewItems] = useState('4');
 
   const [statusFilter, setStatusFilter] = useState<CashbackStatusFilter>('all');
   const [search, setSearch] = useState('');
@@ -74,13 +75,16 @@ export default function AdminCashbackProgramPage() {
   }, [allCashbackOrders]);
 
   const sampleMad = Math.max(0, Number(previewSubtotal) || 0);
+  const sampleItemCount = Math.max(1, Math.floor(Number(previewItems) || 1));
   const previewFirst = calculateOrderCashback({
     subtotal: sampleMad,
+    itemCount: sampleItemCount,
     priorQualifyingOrderCount: 0,
     settings: { cashbackEnabled, cashbackType, cashbackValue: clampedValue },
   });
   const previewRepeat = calculateOrderCashback({
     subtotal: sampleMad,
+    itemCount: sampleItemCount,
     priorQualifyingOrderCount: 1,
     settings: { cashbackEnabled, cashbackType, cashbackValue: clampedValue },
   });
@@ -249,8 +253,8 @@ export default function AdminCashbackProgramPage() {
                 onChange={(e) => setTypeDraft(e.target.value as CommissionValueType)}
                 className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 disabled:opacity-50"
               >
-                <option value="percentage">Percentage (%) of Order Subtotal</option>
-                <option value="fixed">Fixed Amount (MAD) per Order</option>
+                <option value="fixed">Fixed Amount (MAD) per Product Item</option>
+                <option value="percentage">Percentage (%) per Product Item</option>
               </select>
             </div>
 
@@ -260,8 +264,8 @@ export default function AdminCashbackProgramPage() {
                 className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
               >
                 {cashbackType === 'percentage'
-                  ? 'Cashback Percentage (%)'
-                  : 'Fixed Cashback Amount (MAD)'}
+                  ? 'Cashback Percentage per Product (%)'
+                  : 'Fixed Cashback per Product Item (MAD)'}
               </label>
               <div className="relative">
                 <input
@@ -274,10 +278,10 @@ export default function AdminCashbackProgramPage() {
                   disabled={!cashbackEnabled}
                   value={cashbackValue}
                   onChange={(e) => setValueDraft(e.target.value)}
-                  className="w-full pl-3 pr-14 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 disabled:opacity-50"
+                  className="w-full pl-3 pr-20 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 disabled:opacity-50"
                 />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400 pointer-events-none">
-                  {cashbackType === 'percentage' ? '%' : 'MAD'}
+                  {cashbackType === 'percentage' ? '% / item' : 'MAD / item'}
                 </span>
               </div>
             </div>
@@ -302,23 +306,39 @@ export default function AdminCashbackProgramPage() {
 
           {/* Live Preview */}
           <div className="lg:col-span-5 border border-slate-200 dark:border-slate-800 rounded-lg p-4 bg-slate-50/60 dark:bg-slate-950/40 space-y-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                Rule Preview
+                Per-Item Preview
               </span>
-              <div className="flex items-center gap-1.5">
-                <label htmlFor="admin-cb-sim" className="text-[11px] text-slate-500">
-                  Subtotal:
-                </label>
-                <input
-                  id="admin-cb-sim"
-                  type="number"
-                  min="0"
-                  step="50"
-                  value={previewSubtotal}
-                  onChange={(e) => setPreviewSubtotal(e.target.value)}
-                  className="w-24 px-2 py-1 text-xs font-mono border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-950"
-                />
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1">
+                  <label htmlFor="admin-cb-sim-items" className="text-[11px] text-slate-500">
+                    Items:
+                  </label>
+                  <input
+                    id="admin-cb-sim-items"
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={previewItems}
+                    onChange={(e) => setPreviewItems(e.target.value)}
+                    className="w-16 px-2 py-1 text-xs font-mono border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-950"
+                  />
+                </div>
+                <div className="flex items-center gap-1">
+                  <label htmlFor="admin-cb-sim" className="text-[11px] text-slate-500">
+                    MAD:
+                  </label>
+                  <input
+                    id="admin-cb-sim"
+                    type="number"
+                    min="0"
+                    step="50"
+                    value={previewSubtotal}
+                    onChange={(e) => setPreviewSubtotal(e.target.value)}
+                    className="w-20 px-2 py-1 text-xs font-mono border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-950"
+                  />
+                </div>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2.5 text-xs">
@@ -329,7 +349,7 @@ export default function AdminCashbackProgramPage() {
                 </p>
               </div>
               <div className="bg-white dark:bg-slate-900 border border-teal-200 dark:border-teal-900 rounded p-2.5">
-                <p className="text-slate-500">2nd+ Order</p>
+                <p className="text-slate-500">2nd+ ({sampleItemCount} items)</p>
                 <p className="mt-1 font-mono font-semibold text-teal-800 dark:text-teal-400">
                   +{formatMoney(previewRepeat.cashbackAmount, currency, exchangeRates.rates)}
                 </p>
@@ -401,7 +421,12 @@ export default function AdminCashbackProgramPage() {
                   {ledgerResult.items.map((ord) => (
                     <tr key={ord.id}>
                       <td className="py-3 px-5 font-mono text-xs text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                        {ord.number}{' '}
+                        <Link
+                          href={`/admin/orders/${ord.id}`}
+                          className="font-semibold text-teal-800 dark:text-teal-400 hover:underline"
+                        >
+                          {ord.number}
+                        </Link>{' '}
                         <span className="text-slate-400">
                           (Order #{ord.customerOrderSequence ?? 2})
                         </span>
@@ -420,8 +445,8 @@ export default function AdminCashbackProgramPage() {
                       </td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {ord.cashbackType === 'fixed'
-                          ? `${formatMoney(ord.cashbackRateOrAmount ?? 0, currency)} fixed`
-                          : `${ord.cashbackRateOrAmount ?? state.settings.cashbackValue}%`}
+                          ? `${formatMoney(ord.cashbackRateOrAmount ?? 0, currency)} / item`
+                          : `${ord.cashbackRateOrAmount ?? state.settings.cashbackValue}% / item`}
                       </td>
                       <td className="py-3 px-4 text-xs capitalize whitespace-nowrap">
                         <span

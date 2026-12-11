@@ -106,6 +106,8 @@ export default function CheckoutPage() {
     coupon: activeCoupon,
     flatShippingFee: state.settings.flatShippingFee,
     freeShippingThreshold: state.settings.freeShippingThreshold,
+    freeShippingByQtyEnabled: state.settings.freeShippingByQtyEnabled,
+    freeShippingMinQty: state.settings.freeShippingMinQty,
     vatRate: state.settings.vatRate,
     paymentFee: 0,
   });
@@ -124,6 +126,8 @@ export default function CheckoutPage() {
     coupon: activeCoupon,
     flatShippingFee: state.settings.flatShippingFee,
     freeShippingThreshold: state.settings.freeShippingThreshold,
+    freeShippingByQtyEnabled: state.settings.freeShippingByQtyEnabled,
+    freeShippingMinQty: state.settings.freeShippingMinQty,
     vatRate: state.settings.vatRate,
     paymentFee: walletEval.effectivePaymentFee,
   });
@@ -141,6 +145,11 @@ export default function CheckoutPage() {
   const cashbackPreview = calculateOrderCashback({
     subtotal: totals.subtotal,
     discount: totals.discount,
+    items: cartLines.map((l) => ({
+      quantity: l.quantity,
+      unitPrice: l.unitPrice,
+      total: l.unitPrice * l.quantity,
+    })),
     priorQualifyingOrderCount: priorQualifyingOrders,
     settings: state.settings,
     hasAccount: Boolean(currentUser),
@@ -723,15 +732,21 @@ export default function CheckoutPage() {
                 <div className="flex justify-between">
                   <dt className="text-slate-600">Shipping</dt>
                   <dd className="font-mono tabular-nums text-slate-900">
-                    {totals.shipping === 0 ? 'Free' : formatMoney(totals.shipping, currency)}
+                    {totals.shipping === 0
+                      ? totals.freeShippingReason === 'quantity'
+                        ? `Free (Over ${state.settings.freeShippingMinQty} items)`
+                        : 'Free'
+                      : formatMoney(totals.shipping, currency)}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-slate-600">VAT ({state.settings.vatRate}%)</dt>
-                  <dd className="font-mono tabular-nums text-slate-900">
-                    {formatMoney(totals.tax, currency)}
-                  </dd>
-                </div>
+                {totals.tax > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-slate-600">VAT ({state.settings.vatRate}%)</dt>
+                    <dd className="font-mono tabular-nums text-slate-900">
+                      {formatMoney(totals.tax, currency)}
+                    </dd>
+                  </div>
+                )}
                 {totals.paymentFee > 0 && (
                   <div className="flex justify-between">
                     <dt className="text-slate-600">COD Handling Fee</dt>
@@ -793,8 +808,8 @@ export default function CheckoutPage() {
                           </p>
                           <p className="text-[11px] text-teal-800 mt-0.5">
                             {cashbackPreview.cashbackType === 'percentage'
-                              ? `${cashbackPreview.rateOrAmount}% back credited to your wallet`
-                              : `Fixed ${formatMoney(cashbackPreview.rateOrAmount, currency)} credited to your wallet`}
+                              ? `${cashbackPreview.rateOrAmount}% per product item (${cashbackPreview.itemCount} items) credited to your wallet`
+                              : `${formatMoney(cashbackPreview.rateOrAmount, currency)} / item × ${cashbackPreview.itemCount} items credited to your wallet`}
                           </p>
                         </div>
                       </div>

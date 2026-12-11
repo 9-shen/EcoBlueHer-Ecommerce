@@ -93,6 +93,7 @@ export function AdminOrderForm({ initialClientId }: { initialClientId?: string }
   const [statusManuallyChanged, setStatusManuallyChanged] = useState(false);
   const [couponCode, setCouponCode] = useState('');
   const [affiliateId, setAffiliateId] = useState('');
+  const [shippingOverrideInput, setShippingOverrideInput] = useState('');
   const [adminNote, setAdminNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -217,19 +218,38 @@ export function AdminOrderForm({ initialClientId }: { initialClientId?: string }
     [state.paymentGateways, paymentMethod]
   );
 
+  const parsedShippingOverride = useMemo(() => {
+    const trimmed = shippingOverrideInput.trim();
+    if (trimmed === '') return null;
+    const val = Number(trimmed);
+    return Number.isFinite(val) && val >= 0 ? val : null;
+  }, [shippingOverrideInput]);
+
   const totals = useMemo(() => {
     if (orderItems.length === 0) {
-      return { subtotal: 0, discount: 0, shipping: 0, tax: 0, paymentFee: 0, total: 0 };
+      return {
+        subtotal: 0,
+        discount: 0,
+        shipping: 0,
+        tax: 0,
+        paymentFee: 0,
+        total: 0,
+        totalQuantity: 0,
+        freeShippingReason: null as 'quantity' | 'amount' | null,
+      };
     }
     return calculateOrderTotals({
       items: orderItems,
       coupon: activeCoupon,
       flatShippingFee: state.settings.flatShippingFee,
       freeShippingThreshold: state.settings.freeShippingThreshold,
+      freeShippingByQtyEnabled: state.settings.freeShippingByQtyEnabled,
+      freeShippingMinQty: state.settings.freeShippingMinQty,
+      shippingOverride: parsedShippingOverride,
       vatRate: state.settings.vatRate,
       paymentFee: selectedGateway?.fee ?? 0,
     });
-  }, [orderItems, activeCoupon, state.settings, selectedGateway]);
+  }, [orderItems, activeCoupon, state.settings, selectedGateway, parsedShippingOverride]);
 
   const sponsorChainPreview = useMemo(() => {
     if (!selectedClient) return [];
@@ -323,6 +343,7 @@ export function AdminOrderForm({ initialClientId }: { initialClientId?: string }
         line1,
         postalCode,
       },
+      shippingOverride: parsedShippingOverride,
       adminNote,
     });
 
@@ -999,21 +1020,44 @@ export function AdminOrderForm({ initialClientId }: { initialClientId?: string }
               </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="order-admin-note"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-              >
-                Internal Fulfillment Note (Optional)
-              </label>
-              <textarea
-                id="order-admin-note"
-                rows={2}
-                value={adminNote}
-                onChange={(e) => setAdminNote(e.target.value)}
-                placeholder="e.g., VIP showroom order requested over WhatsApp concierge"
-                className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label
+                  htmlFor="order-shipping-override"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Custom Shipping Price Override (MAD, Optional)
+                </label>
+                <input
+                  id="order-shipping-override"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={shippingOverrideInput}
+                  onChange={(e) => setShippingOverrideInput(e.target.value)}
+                  placeholder={`Auto (${state.settings.flatShippingFee} MAD, free > ${state.settings.freeShippingMinQty} items)`}
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Leave empty to apply automatic store shipping rules, or enter 0 for custom free shipping.
+                </p>
+              </div>
+              <div>
+                <label
+                  htmlFor="order-admin-note"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Internal Fulfillment Note (Optional)
+                </label>
+                <textarea
+                  id="order-admin-note"
+                  rows={2}
+                  value={adminNote}
+                  onChange={(e) => setAdminNote(e.target.value)}
+                  placeholder="e.g., VIP showroom order requested over WhatsApp concierge"
+                  className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+                />
+              </div>
             </div>
           </section>
         </div>
@@ -1056,16 +1100,20 @@ export function AdminOrderForm({ initialClientId }: { initialClientId?: string }
                   {orderItems.length === 0
                     ? formatMoney(0, currency)
                     : totals.shipping === 0
-                      ? 'Free'
+                      ? totals.freeShippingReason === 'quantity'
+                        ? `Free (Over ${state.settings.freeShippingMinQty} items)`
+                        : 'Free'
                       : formatMoney(totals.shipping, currency)}
                 </dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">VAT ({state.settings.vatRate}%)</dt>
-                <dd className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                  {formatMoney(totals.tax, currency)}
-                </dd>
-              </div>
+              {totals.tax > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">VAT ({state.settings.vatRate}%)</dt>
+                  <dd className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                    {formatMoney(totals.tax, currency)}
+                  </dd>
+                </div>
+              )}
               {totals.paymentFee > 0 && (
                 <div className="flex justify-between">
                   <dt className="text-slate-500">Payment Fee</dt>
