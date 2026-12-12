@@ -751,7 +751,7 @@ export function ProductForm({ existingProduct = null }: ProductFormProps) {
                 onChange={(e) => setMlmExcluded(e.target.checked)}
                 className="rounded border-slate-300"
               />
-              Exclude this product from the Referral Network commission pool
+              Exclude this product from the Referral Program commission pool
             </label>
           </section>
         </div>

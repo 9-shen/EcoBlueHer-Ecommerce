@@ -407,7 +407,7 @@ export function AdminCustomerDetailView({
     },
     {
       id: 'mlm',
-      label: 'Referral Network',
+      label: 'Referral Program',
       subtitle: 'Upline, Downline & Commissions',
       count: totalDownlineCount,
       icon: GitBranch,
@@ -1228,7 +1228,7 @@ export function AdminCustomerDetailView({
                 <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-start justify-between gap-4">
                   <div>
                     <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                      Referral Network — Sponsor Upline, Downline & Commissions
+                      Referral Program — Sponsor Upline, Downline & Commissions
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Sponsor hierarchy, downline product-purchase volume, and Referral Tier rewards.
@@ -1244,7 +1244,7 @@ export function AdminCustomerDetailView({
 
                 <dl className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800 border-b border-slate-200 dark:border-slate-800 text-xs">
                   <div className="p-4">
-                    <dt className="text-slate-500">Direct Sponsor (L1)</dt>
+                    <dt className="text-slate-500">Direct Sponsor (Tier 1)</dt>
                     <dd className="mt-1 font-semibold text-slate-900 dark:text-white">
                       {upline[0] ? (
                         <Link
@@ -1259,7 +1259,7 @@ export function AdminCustomerDetailView({
                     </dd>
                   </div>
                   <div className="p-4">
-                    <dt className="text-slate-500">Direct Downline (L1)</dt>
+                    <dt className="text-slate-500">Direct Downline (Tier 1)</dt>
                     <dd className="mt-1 font-mono font-semibold text-slate-900 dark:text-white">
                       {directDownlineCount} member{directDownlineCount === 1 ? '' : 's'}
                     </dd>
@@ -1296,7 +1296,7 @@ export function AdminCustomerDetailView({
                             className="p-3 rounded-md border border-slate-200 dark:border-slate-800"
                           >
                             <p className="text-[11px] font-mono text-teal-800 dark:text-teal-400">
-                              Level {entry.level} Upline
+                              Tier {entry.level} Upline
                               {entry.level === 1 ? ' (Direct Sponsor)' : ''}
                             </p>
                             <Link
@@ -1317,7 +1317,7 @@ export function AdminCustomerDetailView({
 
                   <div className="xl:col-span-7 p-5">
                     <h3 className="text-xs font-semibold text-slate-500 mb-3">
-                      Downline Performance by Level
+                      Downline Performance by Tier
                     </h3>
                     {mlmLevelBreakdown.length === 0 ? (
                       <p className="text-xs text-slate-500">No downline members yet.</p>
@@ -1326,7 +1326,7 @@ export function AdminCustomerDetailView({
                         <table className="w-full text-left text-xs">
                           <thead className="text-slate-500 border-b border-slate-200 dark:border-slate-800">
                             <tr>
-                              <th className="py-2 pr-3 font-medium">Level</th>
+                              <th className="py-2 pr-3 font-medium">Tier</th>
                               <th className="py-2 px-3 font-medium text-right">Members</th>
                               <th className="py-2 px-3 font-medium text-right">Sales Volume</th>
                               <th className="py-2 pl-3 font-medium text-right">Referral Earned</th>
@@ -1336,7 +1336,7 @@ export function AdminCustomerDetailView({
                             {mlmLevelBreakdown.map((row) => (
                               <tr key={row.level}>
                                 <td className="py-2.5 pr-3 font-mono font-semibold text-slate-900 dark:text-white">
-                                  Level {row.level}
+                                  Tier {row.level}
                                 </td>
                                 <td className="py-2.5 px-3 font-mono tabular-nums text-right">
                                   {row.memberCount}
@@ -1476,7 +1476,7 @@ export function AdminCustomerDetailView({
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 border-b border-slate-200 dark:border-slate-800">
                           <tr>
-                            <th className="py-3 px-5 font-medium">Level</th>
+                            <th className="py-3 px-5 font-medium">Tier</th>
                             <th className="py-3 px-4 font-medium">Member</th>
                             <th className="py-3 px-4 font-medium">Direct Sponsor</th>
                             <th className="py-3 px-4 font-medium text-right">Personal Sales</th>
@@ -1493,8 +1493,8 @@ export function AdminCustomerDetailView({
                           ) : (
                             queryData.downlineMembers.items.map((member) => (
                               <tr key={member.user.id}>
-                                <td className="py-3 px-5 font-mono font-semibold text-teal-800 dark:text-teal-400">
-                                  L{member.level}
+                                <td className="py-3 px-5 font-mono font-semibold text-teal-800 dark:text-teal-400 whitespace-nowrap">
+                                  Tier {member.level}
                                 </td>
                                 <td className="py-3 px-4">
                                   <Link
@@ -1564,7 +1564,7 @@ export function AdminCustomerDetailView({
                                   {c.createdAt.slice(0, 10)}
                                 </td>
                                 <td className="py-3 px-4 font-mono text-slate-600 dark:text-slate-300">
-                                  L{c.level} ·{' '}
+                                  Tier {c.level} ·{' '}
                                   {c.type === 'percentage'
                                     ? `${c.rateOrAmount}%`
                                     : `${c.rateOrAmount} MAD`}

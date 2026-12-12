@@ -702,12 +702,12 @@ export default function AdminSingleOrderDetailPage() {
               </div>
             </div>
 
-            {/* Referral Network Upline Chain */}
+            {/* Referral Program Upline Chain */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
                   <Network className="w-4 h-4 text-teal-700 dark:text-teal-400" />
-                  Referral Network Upline Chain ({detail.uplineChain.length}{' '}
+                  Referral Program Upline Chain ({detail.uplineChain.length}{' '}
                   {detail.uplineChain.length === 1 ? 'sponsor' : 'sponsors'})
                 </h3>
                 {detail.totalMlmCommission > 0 && (

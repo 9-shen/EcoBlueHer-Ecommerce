@@ -61,7 +61,7 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
 
   const handleExportCsv = () => {
     const header = [
-      'Level',
+      'Tier',
       'Name',
       'Email',
       'Referral Code',
@@ -73,7 +73,7 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
       'Joined',
     ];
     const lines = filteredFlat.map((n) => [
-      n.level === 0 ? 'Root' : `L${n.level}`,
+      n.level === 0 ? 'Root' : `Tier ${n.level}`,
       `"${n.user.name}"`,
       n.user.email,
       n.user.referralCode,
@@ -89,7 +89,7 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'ecoblueher-referral-network.csv';
+    a.download = 'ecoblueher-referral-program.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -97,7 +97,7 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
   if (!tree) {
     return (
       <div className="border border-slate-200 dark:border-slate-800 rounded-lg p-8 text-center text-sm text-slate-500">
-        No referral network found for this account yet.
+        No referral program members found for this account yet.
       </div>
     );
   }
@@ -151,7 +151,7 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
       {/* Filters Row */}
       <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 overflow-x-auto">
-          <span className="text-xs text-slate-500 mr-1 whitespace-nowrap">Filter level:</span>
+          <span className="text-xs text-slate-500 mr-1 whitespace-nowrap">Filter tier:</span>
           <button
             type="button"
             onClick={() => {
@@ -180,7 +180,7 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
                   : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
               }`}
             >
-              {lvl === 0 ? 'Root' : `Level ${lvl}`}
+              {lvl === 0 ? 'Root' : `Tier ${lvl}`}
             </button>
           ))}
         </div>
@@ -227,7 +227,7 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
           <thead className="bg-slate-50 dark:bg-slate-800/50 text-xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
             <tr>
               <th className="py-3 px-4 font-medium">Member</th>
-              <th className="py-3 px-4 font-medium">Level</th>
+              <th className="py-3 px-4 font-medium">Tier</th>
               <th className="py-3 px-4 font-medium">Referral Code</th>
               <th className="py-3 px-4 font-medium">Affiliate</th>
               <th className="py-3 px-4 font-medium text-right">Downline</th>
@@ -239,7 +239,7 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
             {tablePageResult.items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="py-8 text-center text-sm text-slate-500">
-                  No network members match your current filters.
+                  No referral program members match your current filters.
                 </td>
               </tr>
             ) : (
@@ -252,8 +252,8 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
                     <p className="font-medium text-slate-900 dark:text-slate-100">{n.user.name}</p>
                     <p className="text-xs text-slate-500">{n.user.email}</p>
                   </td>
-                  <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300">
-                    {n.level === 0 ? 'Root' : `L${n.level}`}
+                  <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                    {n.level === 0 ? 'Root' : `Tier ${n.level}`}
                   </td>
                   <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300">
                     {n.user.referralCode}

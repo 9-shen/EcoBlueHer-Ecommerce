@@ -132,7 +132,7 @@ export default function AdminMlmPayoutsPage() {
             Referral Payouts
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-            Track tiered downline commission liabilities and settle Referral Network withdrawals.
+            Track tiered downline commission liabilities and settle Referral Program withdrawals.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -140,7 +140,7 @@ export default function AdminMlmPayoutsPage() {
             href="/admin/mlm"
             className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:border-teal-700 rounded-md whitespace-nowrap"
           >
-            Referral Tiers & Network
+            Referral Program & Tiers
           </Link>
           <button
             type="button"
@@ -204,7 +204,7 @@ export default function AdminMlmPayoutsPage() {
           >
             <div>
               <p className="text-xs font-medium text-slate-900 dark:text-slate-100">
-                Level {tier.level} Commission
+                Tier {tier.level} Commission
               </p>
               <p className="text-xs text-slate-500 mt-0.5 font-mono">
                 {tier.type === 'percentage' ? `${tier.value}%` : `${tier.value} MAD`} · {count}{' '}

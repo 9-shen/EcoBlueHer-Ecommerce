@@ -154,7 +154,7 @@ export default function AccountMlmPayoutsPage() {
           href="/account/network"
           className="px-3.5 py-2 text-xs font-medium text-slate-700 border border-slate-200 hover:border-teal-700 rounded-md whitespace-nowrap self-start sm:self-auto"
         >
-          View Referral Network
+          View Referral Program
         </Link>
       </div>
 
@@ -194,7 +194,7 @@ export default function AccountMlmPayoutsPage() {
             className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between gap-3"
           >
             <div>
-              <p className="text-xs font-medium text-slate-900">Level {tier.level} Earnings</p>
+              <p className="text-xs font-medium text-slate-900">Tier {tier.level} Earnings</p>
               <p className="text-xs text-slate-500 font-mono mt-0.5">
                 {tier.rateLabel} · {tier.count} {tier.count === 1 ? 'order' : 'orders'}
               </p>
@@ -537,7 +537,7 @@ export default function AccountMlmPayoutsPage() {
                       <tr key={c.id}>
                         <td className="py-3 px-5 font-mono text-xs text-slate-900">{c.orderNumber}</td>
                         <td className="py-3 px-4 text-xs font-medium text-slate-700">
-                          Level {c.level ?? 1}
+                          Tier {c.level ?? 1}
                         </td>
                         <td className="py-3 px-4 font-mono text-xs text-slate-600">
                           {c.type === 'percentage' ? `${c.rateOrAmount}%` : `${c.rateOrAmount} MAD`}

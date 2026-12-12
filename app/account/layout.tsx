@@ -26,7 +26,7 @@ const PORTAL_NAV = [
   { href: '/account/orders', label: 'Orders', icon: Package },
   { href: '/account/affiliate', label: 'Affiliate Program', icon: Link2 },
   { href: '/account/affiliate-payouts', label: 'Affiliate Payouts', icon: Banknote },
-  { href: '/account/network', label: 'Referral Network', icon: GitBranch },
+  { href: '/account/network', label: 'Referral Program', icon: GitBranch },
   { href: '/account/mlm-payouts', label: 'Referral Payouts', icon: Coins },
   { href: '/account/cashback', label: 'Cashback Program', icon: Gift },
   { href: '/account/cashback-payouts', label: 'Cashback Payouts', icon: PiggyBank },

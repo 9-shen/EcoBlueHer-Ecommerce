@@ -55,7 +55,7 @@ export default function AdminDashboardPage() {
             Executive Overview
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Storefront revenue, order fulfillment, affiliate attribution, and Referral Network
+            Storefront revenue, order fulfillment, affiliate attribution, and Referral Program
             commission health.
           </p>
         </div>

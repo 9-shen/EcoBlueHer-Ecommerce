@@ -41,7 +41,7 @@ const ADMIN_NAV = [
   { href: '/admin/payments', label: 'Payments & Payouts', icon: CreditCard },
   { href: '/admin/affiliate', label: 'Affiliate Program', icon: Link2 },
   { href: '/admin/affiliate-payouts', label: 'Affiliate Payouts', icon: Banknote },
-  { href: '/admin/mlm', label: 'Referral Network', icon: GitBranch },
+  { href: '/admin/mlm', label: 'Referral Program', icon: GitBranch },
   { href: '/admin/mlm-payouts', label: 'Referral Payouts', icon: Coins },
   { href: '/admin/cashback', label: 'Cashback Program', icon: Gift },
   { href: '/admin/cashback-payouts', label: 'Cashback Payouts', icon: PiggyBank },

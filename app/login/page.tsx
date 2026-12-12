@@ -37,7 +37,7 @@ export default function LoginPage() {
         <div className="bg-white border border-slate-200 rounded-xl p-8">
           <h1 className="font-display text-2xl font-medium text-slate-900">Sign In</h1>
           <p className="mt-1.5 text-sm text-slate-600">
-            Access your orders, affiliate links, referral network, or store administration. Sessions are
+            Access your orders, affiliate links, referral program, or store administration. Sessions are
             stored in localStorage for rapid prototyping.
           </p>
 
@@ -131,7 +131,7 @@ export default function LoginPage() {
               >
                 <div>
                   <p className="text-sm font-medium text-slate-900">Driss Mansouri</p>
-                  <p className="text-xs text-slate-500">Customer (Level 3 Downline) · driss@daratlas.ma</p>
+                  <p className="text-xs text-slate-500">Customer (Tier 3 Downline) · driss@daratlas.ma</p>
                 </div>
                 <span className="text-xs font-medium text-teal-800">Open Portal →</span>
               </button>

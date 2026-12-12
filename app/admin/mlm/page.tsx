@@ -357,7 +357,7 @@ export default function AdminReferralNetworkPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-medium text-slate-900 dark:text-slate-100">
-            Referral Network
+            Referral Program
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
             Configure independent multi-tier commission rules per product category and wholesale
@@ -621,7 +621,7 @@ export default function AdminReferralNetworkPage() {
                 <option value="affiliate_priority">
                   Affiliate Priority (Referral only if no Affiliate)
                 </option>
-                <option value="mlm_only">Referral Network Only</option>
+                <option value="mlm_only">Referral Program Only</option>
                 <option value="affiliate_only">Affiliate Only</option>
               </select>
             </div>
@@ -774,7 +774,7 @@ export default function AdminReferralNetworkPage() {
 
           {simulation.excluded && (
             <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-md px-3 py-2">
-              This product is currently excluded from Referral Network commissions in its product
+              This product is currently excluded from Referral Program commissions in its product
               settings.
             </p>
           )}
@@ -816,7 +816,7 @@ export default function AdminReferralNetworkPage() {
                     </p>
                     <p className="text-[11px] text-slate-500 truncate">
                       {simBuyerId === 'generic'
-                        ? `Upline Sponsor Level ${row.level}`
+                        ? `Upline Sponsor Tier ${row.level}`
                         : row.beneficiaryName
                           ? `${row.beneficiaryName} · ${row.beneficiaryCode}`
                           : 'No upline sponsor at this tier'}
@@ -947,7 +947,7 @@ export default function AdminReferralNetworkPage() {
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Organization Network Directory
+            Referral Program Directory
           </h2>
           <div className="flex items-center gap-2 text-xs">
             <label htmlFor="tree-root-select" className="text-slate-500 whitespace-nowrap">

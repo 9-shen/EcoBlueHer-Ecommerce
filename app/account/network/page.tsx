@@ -39,7 +39,7 @@ export default function AccountNetworkPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-medium text-slate-900">Referral Network</h1>
+          <h1 className="font-display text-2xl font-medium text-slate-900">Referral Program</h1>
           <p className="text-sm text-slate-600 mt-0.5">
             Sponsor: <span className="font-medium text-slate-900">{sponsor?.name ?? 'ecoblueher HQ'}</span> ·
             Earn commissions on qualifying downline product purchases across{' '}
@@ -66,7 +66,7 @@ export default function AccountNetworkPage() {
             return (
               <div key={lvl.id} className="bg-white border border-slate-200 rounded-lg p-5">
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Level {lvl.level}</span>
+                  <span>Tier {lvl.level}</span>
                   <span className="font-mono font-semibold text-teal-800">
                     {lvl.type === 'percentage' ? `${lvl.value}%` : `${lvl.value} MAD`}
                   </span>
@@ -91,11 +91,11 @@ export default function AccountNetworkPage() {
           })}
       </div>
 
-      {/* Referral Network Table */}
+      {/* Referral Program Table */}
       <MlmTreeVisualizer
         tree={tree}
         currency={currency}
-        title="Referral Network Directory"
+        title="Referral Program Directory"
       />
     </div>
   );

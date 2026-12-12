@@ -36,7 +36,7 @@ function RegisterForm() {
       <div className="bg-white border border-slate-200 rounded-xl p-8">
         <h1 className="font-display text-2xl font-medium text-slate-900">Create Account</h1>
         <p className="mt-1.5 text-sm text-slate-600">
-          Shop directly, join our Affiliate Program, or connect with your sponsor’s referral network.
+          Shop directly, join our Affiliate Program, or connect with your sponsor’s referral program.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
