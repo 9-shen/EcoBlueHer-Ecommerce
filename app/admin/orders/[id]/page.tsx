@@ -14,6 +14,7 @@ import {
   MessageSquarePlus,
   Network,
   Package,
+  Pencil,
   Phone,
   Printer,
   RotateCcw,
@@ -21,7 +22,10 @@ import {
   User as UserIcon,
   Wallet,
 } from 'lucide-react';
+import { AdminOrderEditor } from '@/components/admin/AdminOrderEditor';
 import { SafeImage } from '@/components/SafeImage';
+import { canCreateAdminOrder } from '@/lib/admin-order';
+import type { UpdateAdminOrderInput } from '@/lib/admin-order-edit';
 import { formatMoney } from '@/lib/commission-engine';
 import { buildAdminOrderDetailView } from '@/lib/order-detail';
 import { useApp } from '@/lib/store';
@@ -75,9 +79,19 @@ function formatDateTime(iso: string): string {
 export default function AdminSingleOrderDetailPage() {
   const params = useParams<{ id: string }>();
   const orderId = typeof params?.id === 'string' ? decodeURIComponent(params.id) : '';
-  const { state, currency, updateOrderStatus, addOrderNote } = useApp();
+  const {
+    state,
+    currentUser,
+    currency,
+    updateOrderStatus,
+    updateAdminOrder,
+    addOrderNote,
+  } = useApp();
   const [noteInput, setNoteInput] = useState('');
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+
+  const canEditOrder = canCreateAdminOrder(currentUser);
 
   const order = useMemo(
     () => state.orders.find((o) => o.id === orderId || o.number === orderId) ?? null,
@@ -90,10 +104,11 @@ export default function AdminSingleOrderDetailPage() {
       order,
       users: state.users,
       products: state.products,
+      categories: state.categories,
       commissions: state.commissions,
       settings: state.settings,
     });
-  }, [order, state.users, state.products, state.commissions, state.settings]);
+  }, [order, state.users, state.products, state.categories, state.commissions, state.settings]);
 
   if (!order || !detail) {
     return (
@@ -144,6 +159,17 @@ export default function AdminSingleOrderDetailPage() {
     setNoteInput('');
   };
 
+  const handleSaveOrderEdit = (input: UpdateAdminOrderInput) => {
+    const res = updateAdminOrder(order.id, input);
+    if (res.ok) {
+      setIsEditing(false);
+      setStatusFeedback(
+        `Order ${order.number} updated. Line items, totals, inventory, cashback, and commissions were recalculated automatically.`
+      );
+    }
+    return res;
+  };
+
   const remainingDue =
     (order.walletAmountUsed ?? 0) > 0
       ? Math.max(0, order.total - (order.walletAmountUsed ?? 0))
@@ -188,7 +214,18 @@ export default function AdminSingleOrderDetailPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 print:hidden">
+        <div className="flex flex-wrap items-center gap-2.5 print:hidden">
+          {canEditOrder && !isEditing && (
+            <button
+              type="button"
+              onClick={() => setIsEditing(true)}
+              data-testid="admin-edit-order-btn"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-teal-800 hover:bg-teal-900 rounded-md cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              Edit Order
+            </button>
+          )}
           <button
             type="button"
             onClick={() => window.print()}
@@ -229,11 +266,22 @@ export default function AdminSingleOrderDetailPage() {
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         {/* LEFT 8 COLS: Order Details, Line Items, Affiliate / Cashback / Upline */}
         <div className="xl:col-span-8 space-y-6">
-          {/* WooCommerce-style 3-Column Order Overview Card */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-3 border-b border-slate-100 dark:border-slate-800">
-              Order & Customer Information
-            </h2>
+          {isEditing ? (
+            <AdminOrderEditor
+              order={order}
+              products={state.products}
+              settings={state.settings}
+              currency={currency}
+              onCancel={() => setIsEditing(false)}
+              onSave={handleSaveOrderEdit}
+            />
+          ) : (
+            <>
+              {/* WooCommerce-style 3-Column Order Overview Card */}
+              <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 pb-3 border-b border-slate-100 dark:border-slate-800">
+                  Order & Customer Information
+                </h2>
 
             <div className="mt-5 grid grid-cols-1 md:grid-cols-3 gap-6 text-sm">
               {/* General Column */}
@@ -365,13 +413,26 @@ export default function AdminSingleOrderDetailPage() {
 
           {/* Line Items & Totals Table Card */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Order Items ({detail.totalUnits} {detail.totalUnits === 1 ? 'unit' : 'units'})
-              </h2>
-              <span className="text-xs text-slate-500 font-mono">
-                {detail.items.length} {detail.items.length === 1 ? 'product line' : 'product lines'}
-              </span>
+            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Order Items ({detail.totalUnits} {detail.totalUnits === 1 ? 'unit' : 'units'})
+                </h2>
+                <span className="text-xs text-slate-500 font-mono">
+                  {detail.items.length} {detail.items.length === 1 ? 'product line' : 'product lines'}
+                </span>
+              </div>
+              {canEditOrder && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(true)}
+                  data-testid="admin-edit-items-btn"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 hover:bg-teal-100 dark:hover:bg-teal-950/60 rounded-md cursor-pointer print:hidden"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Edit Items & Prices
+                </button>
+              )}
             </div>
 
             <div className="overflow-x-auto">
@@ -513,6 +574,8 @@ export default function AdminSingleOrderDetailPage() {
               </dl>
             </div>
           </section>
+            </>
+          )}
 
           {/* Affiliate, Cashback & Referral Upline Breakdown */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-6">

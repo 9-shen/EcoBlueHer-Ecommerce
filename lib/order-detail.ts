@@ -1,13 +1,34 @@
 import { calculateOrderItemCashbackMap } from './cashback';
 import { roundMoney } from './commission-engine';
-import type { CommissionRecord, Order, OrderItem, Product, StoreSettings, User } from './types';
+import type {
+  Category,
+  CommissionRecord,
+  Order,
+  OrderItem,
+  Product,
+  StoreSettings,
+  User,
+} from './types';
 
 export interface OrderDetailLineItem {
   item: OrderItem;
   product: Product | null;
   imageSrc: string;
   slug: string | null;
+  categoryNames: string[];
   cashbackShare: number;
+}
+
+export interface OrderProductPreview {
+  productId: string;
+  title: string;
+  sku: string;
+  variationLabel?: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  imageSrc: string;
+  slug: string | null;
 }
 
 export interface OrderDetailUplineTier {
@@ -36,24 +57,67 @@ export interface AdminOrderDetailView {
 }
 
 /**
+ * Verifies whether a signed-in customer owns (and may inspect) a given order.
+ */
+export function canCustomerViewOrder(
+  order: Pick<Order, 'userId' | 'customerEmail'>,
+  user: Pick<User, 'id' | 'email'> | null | undefined
+): boolean {
+  if (!user) return false;
+  if (order.userId && order.userId === user.id) return true;
+  return order.customerEmail.trim().toLowerCase() === user.email.trim().toLowerCase();
+}
+
+/**
+ * Resolves compact product previews (featured/variation image, title, qty, price)
+ * for rendering inside the client orders table.
+ */
+export function getOrderProductPreviews(
+  order: Pick<Order, 'items'>,
+  products: Product[]
+): OrderProductPreview[] {
+  const productById = new Map(products.map((p) => [p.id, p]));
+  return order.items.map((item) => {
+    const product = productById.get(item.productId) ?? null;
+    const matchedVariation =
+      product?.variations && item.variationId
+        ? product.variations.find((v) => v.id === item.variationId) ?? null
+        : null;
+    return {
+      productId: item.productId,
+      title: item.title,
+      sku: item.sku,
+      variationLabel: item.variationLabel,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      total: item.total,
+      imageSrc: matchedVariation?.image || product?.featuredImage || '',
+      slug: product?.slug ?? null,
+    };
+  });
+}
+
+/**
  * Resolves all customer, product photo, per-item cashback, affiliate,
  * and multi-level referral upline records for the WooCommerce-style
- * Admin Single Order Details page.
+ * Single Order Details pages (admin & client).
  */
 export function buildAdminOrderDetailView(params: {
   order: Order;
   users: User[];
   products: Product[];
+  categories?: Category[];
   commissions: CommissionRecord[];
   settings: Pick<
     StoreSettings,
     'freeShippingByQtyEnabled' | 'freeShippingMinQty' | 'freeShippingThreshold'
   >;
 }): AdminOrderDetailView {
-  const { order, users, products, commissions, settings } = params;
+  const { order, users, products, categories = [], commissions, settings } = params;
 
   const userById = new Map(users.map((u) => [u.id, u]));
   const productById = new Map(products.map((p) => [p.id, p]));
+  const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
 
   const customer =
     (order.userId ? userById.get(order.userId) ?? null : null) ??
@@ -116,11 +180,15 @@ export function buildAdminOrderDetailView(params: {
         ? product.variations.find((v) => v.id === item.variationId) ?? null
         : null;
     const imageSrc = matchedVariation?.image || product?.featuredImage || '';
+    const categoryNames = (product?.categoryIds ?? [])
+      .map((catId) => categoryNameById.get(catId))
+      .filter((name): name is string => Boolean(name));
     return {
       item,
       product,
       imageSrc,
       slug: product?.slug ?? null,
+      categoryNames,
       cashbackShare: itemCashbacks[idx] ?? 0,
     };
   });

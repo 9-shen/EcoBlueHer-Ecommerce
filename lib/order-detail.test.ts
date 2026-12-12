@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildAdminOrderDetailView } from './order-detail';
+import {
+  buildAdminOrderDetailView,
+  canCustomerViewOrder,
+  getOrderProductPreviews,
+} from './order-detail';
 import type { CommissionRecord, Order, Product, User } from './types';
 
 const makeUser = (id: string, name: string, sponsorId: string | null): User => ({
@@ -286,5 +290,77 @@ test('buildAdminOrderDetailView aggregates multiple category-scoped commissions 
   assert.equal(view.uplineChain[0].commissions.length, 2);
   assert.equal(view.uplineChain[0].totalAmount, 80);
   assert.equal(view.totalMlmCommission, 80);
+});
+
+test('canCustomerViewOrder enforces customer ownership by userId or case-insensitive email', () => {
+  const user = { id: 'u-nadia', email: 'Nadia@DarAtlas.ma' };
+  assert.equal(
+    canCustomerViewOrder({ userId: 'u-nadia', customerEmail: 'other@example.com' }, user),
+    true
+  );
+  assert.equal(
+    canCustomerViewOrder({ userId: null, customerEmail: 'nadia@daratlas.ma' }, user),
+    true
+  );
+  assert.equal(
+    canCustomerViewOrder({ userId: 'u-driss', customerEmail: 'driss@daratlas.ma' }, user),
+    false
+  );
+  assert.equal(
+    canCustomerViewOrder({ userId: 'u-nadia', customerEmail: 'nadia@daratlas.ma' }, null),
+    false
+  );
+});
+
+test('getOrderProductPreviews resolves variation image first and falls back to product featuredImage', () => {
+  const variableProduct: Product = {
+    ...productA,
+    id: 'prod-var',
+    featuredImage: '/images/default-kaftan.jpg',
+    variations: [
+      {
+        id: 'var-indigo',
+        sku: 'KAF-IND',
+        attributes: { Color: 'Indigo' },
+        regularPrice: 420,
+        salePrice: null,
+        stockQty: 5,
+        enabled: true,
+        image: '/images/indigo-kaftan.jpg',
+      },
+    ],
+  };
+
+  const previews = getOrderProductPreviews(
+    {
+      items: [
+        {
+          productId: 'prod-var',
+          variationId: 'var-indigo',
+          variationLabel: 'Color: Indigo',
+          title: 'Essaouira Kaftan',
+          sku: 'KAF-IND',
+          quantity: 2,
+          unitPrice: 420,
+          total: 840,
+        },
+        {
+          productId: 'prod-1',
+          title: 'Fez Brass Lamp',
+          sku: 'FEZ-01',
+          quantity: 1,
+          unitPrice: 300,
+          total: 300,
+        },
+      ],
+    },
+    [variableProduct, productA]
+  );
+
+  assert.equal(previews.length, 2);
+  assert.equal(previews[0].imageSrc, '/images/indigo-kaftan.jpg');
+  assert.equal(previews[0].quantity, 2);
+  assert.equal(previews[1].imageSrc, '/images/lamp.jpg');
+  assert.equal(previews[1].slug, 'fez-brass-lamp');
 });
 

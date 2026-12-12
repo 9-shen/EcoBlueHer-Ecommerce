@@ -7,10 +7,10 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
-  Check,
   CheckCircle2,
   Clock,
   Coins,
+  Eye,
   Landmark,
   Package,
   PackageCheck,
@@ -23,15 +23,16 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { SafeImage } from '@/components/SafeImage';
 import { TablePagination } from '@/components/ui/TablePagination';
 import { queryAccountOrders } from '@/lib/account-table-query';
 import { countCustomerQualifyingOrders, formatCashbackRuleLabel } from '@/lib/cashback';
 import { formatMoney } from '@/lib/commission-engine';
+import { getOrderProductPreviews } from '@/lib/order-detail';
 import {
   buildOrderStatusSnapshot,
   countOrdersByFilter,
   detectOrderStatusChanges,
-  FULFILLMENT_STEPS,
   ORDER_FILTER_OPTIONS,
   ORDER_STATUS_META,
   readSeenOrderSnapshot,
@@ -97,7 +98,7 @@ export default function AccountOrdersPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [paymentFilter, setPaymentFilter] = useState('all');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5);
+  const [pageSize, setPageSize] = useState(10);
   const [toasts, setToasts] = useState<OrderStatusToast[]>([]);
   const [recentChanges, setRecentChanges] = useState<Record<string, OrderStatusChange>>({});
   const timersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
@@ -112,7 +113,6 @@ export default function AccountOrdersPage() {
     );
   }, [state.orders, userId, userEmail]);
 
-  // Primitive signature so effect only reacts when an order is added or its status changes
   const ordersSignature = useMemo(
     () => myOrders.map((o) => `${o.id}:${o.status}`).join('|'),
     [myOrders]
@@ -133,7 +133,6 @@ export default function AccountOrdersPage() {
     setToasts([]);
   };
 
-  // Detect order status transitions against last-seen localStorage snapshot (supports cross-tab & same-tab updates)
   useEffect(() => {
     if (!hydrated || !userId) return;
 
@@ -222,7 +221,6 @@ export default function AccountOrdersPage() {
   const activeFilterLabel =
     ORDER_FILTER_OPTIONS.find((opt) => opt.id === filter)?.label ?? 'All Orders';
   const hasSecondaryFilters = searchQuery.trim().length > 0 || paymentFilter !== 'all';
-
   const recentChangesList = Object.values(recentChanges);
 
   return (
@@ -302,8 +300,8 @@ export default function AccountOrdersPage() {
         <div>
           <h1 className="font-display text-2xl font-medium text-slate-900">My Orders</h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Track live order fulfillment statuses, review courier notes, and reorder pieces in one
-            click.
+            Open any order to view full product photos, quantities, delivery details, cashback
+            rewards, and live fulfillment progress.
           </p>
           {state.settings.cashbackEnabled && (
             <p className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-teal-800">
@@ -330,7 +328,7 @@ export default function AccountOrdersPage() {
         )}
       </div>
 
-      {/* Filter Tabs (Desktop/Tablet), Search & Payment Filter */}
+      {/* Filter Tabs, Search & Payment Filter */}
       {myOrders.length > 0 && (
         <div className="border-b border-slate-200 pb-3.5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -442,11 +440,13 @@ export default function AccountOrdersPage() {
         </div>
       )}
 
+      {/* Orders Table (Backend-Style) */}
       {myOrders.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-12 text-center">
           <p className="text-sm font-medium text-slate-900">No orders yet</p>
           <p className="mt-1 text-xs text-slate-500">
-            Once you place an order, real-time fulfillment badges and status alerts will appear here.
+            Once you place an order, real-time fulfillment badges and detailed order tables will
+            appear here.
           </p>
           <Link
             href="/shop"
@@ -475,214 +475,238 @@ export default function AccountOrdersPage() {
           </button>
         </div>
       ) : (
-        <div className="space-y-4">
-          {pagedOrders.items.map((order) => {
-            const meta = ORDER_STATUS_META[order.status];
-            const change = recentChanges[order.id];
-            const latestNote = order.notes[order.notes.length - 1];
+        <div
+          data-testid="client-orders-table-card"
+          className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+        >
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm" data-testid="client-orders-table">
+              <thead className="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-3 px-4 font-medium">Order</th>
+                  <th className="py-3 px-3 font-medium">Products</th>
+                  <th className="py-3 px-3 font-medium">Items</th>
+                  <th className="py-3 px-3 font-medium">Payment</th>
+                  <th className="py-3 px-3 font-medium">Cashback</th>
+                  <th className="py-3 px-3 font-medium">Status</th>
+                  <th className="py-3 px-3 font-medium text-right">Total</th>
+                  <th className="py-3 px-4 font-medium text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {pagedOrders.items.map((order) => {
+                  const meta = ORDER_STATUS_META[order.status];
+                  const change = recentChanges[order.id];
+                  const previews = getOrderProductPreviews(order, state.products);
+                  const totalQty = order.items.reduce((sum, item) => sum + item.quantity, 0);
+                  const firstProduct = previews[0];
+                  const extraProductsCount = Math.max(0, previews.length - 1);
 
-            return (
-              <article
-                key={order.id}
-                className={`bg-white rounded-xl p-6 border transition-colors ${
-                  change ? 'border-teal-600/70 ring-1 ring-teal-600/15' : 'border-slate-200'
-                }`}
-              >
-                {/* Status Updated Banner (only shown when order transitioned since last view) */}
-                {change && (
-                  <div className="mb-4 px-3.5 py-2.5 bg-teal-50/80 border border-teal-200 rounded-lg flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-teal-950">
-                      <span className="inline-flex items-center gap-1 font-semibold text-teal-900">
-                        <Bell className="w-3.5 h-3.5" />
-                        Status Updated
-                      </span>
-                      <span className="text-teal-700">·</span>
-                      <span className="text-slate-600">
-                        {ORDER_STATUS_META[change.previousStatus].label}
-                      </span>
-                      <ArrowRight className="w-3 h-3 text-teal-700" />
-                      <span className="font-semibold text-teal-950">
-                        {ORDER_STATUS_META[change.nextStatus].label}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRecentChanges((prev) => {
-                          const next = { ...prev };
-                          delete next[order.id];
-                          return next;
-                        })
-                      }
-                      className="inline-flex items-center gap-1 text-xs font-medium text-teal-900 hover:text-teal-700 cursor-pointer"
+                  return (
+                    <tr
+                      key={order.id}
+                      data-testid={`client-order-row-${order.id}`}
+                      className={`hover:bg-slate-50/70 transition-colors ${
+                        change ? 'bg-teal-50/30' : ''
+                      }`}
                     >
-                      <Check className="w-3.5 h-3.5" />
-                      Got it
-                    </button>
-                  </div>
-                )}
-
-                {/* Order Header */}
-                <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-100">
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <p className="font-mono text-sm font-semibold text-slate-900">
-                        {order.number}
-                      </p>
-                      {order.orderType === 'wholesale' && (
-                        <span className="text-xs font-medium text-teal-800">
-                          · Wholesale Order
-                        </span>
-                      )}
-                      <span
-                        data-testid={`order-status-badge-${order.id}`}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-medium border rounded-full whitespace-nowrap ${
-                          TONE_BADGE_CLASSES[meta.tone]
-                        }`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`w-1.5 h-1.5 rounded-full ${TONE_DOT_CLASSES[meta.tone]}`}
-                        />
-                        <StatusIcon status={order.status} className="w-3.5 h-3.5" />
-                        {meta.label}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      Placed {order.createdAt.slice(0, 10)} ·{' '}
-                      {formatPaymentMethodLabel(order.paymentMethod)} · {meta.description}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-4">
-                    <span className="font-mono tabular-nums text-base font-semibold text-slate-900">
-                      {formatMoney(order.total, currency)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (order.orderType === 'wholesale') {
-                          order.items.forEach((item) =>
-                            addToWholesaleCart(item.productId, item.quantity, item.variationId)
-                          );
-                        } else {
-                          order.items.forEach((item) =>
-                            addToCart(item.productId, item.quantity, item.variationId)
-                          );
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:border-teal-800 hover:text-teal-800 rounded-md cursor-pointer whitespace-nowrap"
-                    >
-                      <RotateCw className="w-3.5 h-3.5" />
-                      Reorder
-                    </button>
-                  </div>
-                </div>
-
-                {/* Fulfillment Progress Stepper for non-exception orders */}
-                {meta.stepIndex !== null && (
-                  <div className="py-4 border-b border-slate-100">
-                    <ol className="grid grid-cols-4 gap-2" aria-label="Order fulfillment progress">
-                      {FULFILLMENT_STEPS.map((step, idx) => {
-                        const reached = idx <= meta.stepIndex!;
-                        const isCurrent = idx === meta.stepIndex;
-                        return (
-                          <li key={step} className="space-y-1.5">
-                            <div
-                              className={`h-1.5 rounded-full transition-colors ${
-                                reached ? 'bg-teal-800' : 'bg-slate-100'
-                              }`}
+                      {/* Order # & Date */}
+                      <td className="py-3.5 px-4 align-middle whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <Link
+                            href={`/account/orders/${order.id}`}
+                            className="font-mono text-xs font-semibold text-teal-800 hover:underline"
+                          >
+                            {order.number}
+                          </Link>
+                          {change && (
+                            <span
+                              title={`Updated from ${ORDER_STATUS_META[change.previousStatus].label}`}
+                              className="inline-block w-2 h-2 rounded-full bg-teal-600"
                             />
-                            <p
-                              className={`text-[11px] font-medium ${
-                                isCurrent
-                                  ? 'text-teal-900 font-semibold'
-                                  : reached
-                                    ? 'text-slate-700'
-                                    : 'text-slate-400'
-                              }`}
-                            >
-                              {step}
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <span className="text-xs text-slate-500 font-mono">
+                            {order.createdAt.slice(0, 10)}
+                          </span>
+                          {order.orderType === 'wholesale' && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                              Wholesale
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* Products Preview with Featured Image */}
+                      <td className="py-3.5 px-3 align-middle min-w-[200px] max-w-[260px]">
+                        {firstProduct ? (
+                          <div className="flex items-center gap-2.5">
+                            <div className="relative flex items-center shrink-0">
+                              <Link
+                                href={`/account/orders/${order.id}`}
+                                className="w-10 h-10 rounded-lg overflow-hidden border border-slate-200 bg-slate-100 shrink-0 block"
+                              >
+                                <SafeImage
+                                  src={firstProduct.imageSrc}
+                                  alt={firstProduct.title}
+                                  className="w-full h-full object-cover"
+                                />
+                              </Link>
+                              {previews[1] && (
+                                <div className="w-7 h-7 rounded-md overflow-hidden border-2 border-white bg-slate-100 -ml-2.5 shadow-xs shrink-0">
+                                  <SafeImage
+                                    src={previews[1].imageSrc}
+                                    alt={previews[1].title}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </div>
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <Link
+                                href={`/account/orders/${order.id}`}
+                                className="text-xs font-medium text-slate-900 hover:text-teal-800 line-clamp-1"
+                              >
+                                {firstProduct.title}
+                              </Link>
+                              <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-slate-500">
+                                <span className="font-mono text-slate-700">
+                                  × {firstProduct.quantity}
+                                </span>
+                                {firstProduct.variationLabel && (
+                                  <span className="truncate max-w-[120px]">
+                                    · {firstProduct.variationLabel}
+                                  </span>
+                                )}
+                                {extraProductsCount > 0 && (
+                                  <span className="font-medium text-teal-800 whitespace-nowrap">
+                                    +{extraProductsCount} more
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">No items</span>
+                        )}
+                      </td>
+
+                      {/* Total Quantity */}
+                      <td className="py-3.5 px-3 align-middle whitespace-nowrap">
+                        <p className="text-xs font-mono font-semibold text-slate-800">
+                          {totalQty} {totalQty === 1 ? 'unit' : 'units'}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {order.items.length} {order.items.length === 1 ? 'product' : 'products'}
+                        </p>
+                      </td>
+
+                      {/* Payment */}
+                      <td className="py-3.5 px-3 align-middle whitespace-nowrap text-xs">
+                        <span className="font-medium text-slate-800 block">
+                          {formatPaymentMethodLabel(order.paymentMethod)}
+                        </span>
+                        <span className="text-[11px] text-slate-500 capitalize">
+                          {order.paymentStatus.replace('_', ' ')}
+                        </span>
+                        {(order.walletAmountUsed ?? 0) > 0 && (
+                          <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-teal-800 font-mono">
+                            <Wallet className="w-3 h-3" />
+                            {formatMoney(order.walletAmountUsed!, currency)}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Cashback */}
+                      <td className="py-3.5 px-3 align-middle whitespace-nowrap text-xs">
+                        {(order.cashbackAmount ?? 0) > 0 ? (
+                          <div>
+                            <p className="font-mono font-semibold text-teal-800">
+                              {order.cashbackStatus === 'reversed' ? '' : '+'}
+                              {formatMoney(order.cashbackAmount!, currency)}
                             </p>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  </div>
-                )}
+                            <p className="text-[11px] text-slate-500 capitalize">
+                              {order.cashbackStatus ?? 'credited'}
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 font-mono">—</span>
+                        )}
+                      </td>
 
-                {/* Order Line Items */}
-                <ul className="mt-4 space-y-2 text-sm">
-                  {order.items.map((item, idx) => (
-                    <li
-                      key={`${item.productId}-${item.variationId ?? idx}`}
-                      className="flex justify-between gap-4 text-slate-700"
-                    >
-                      <span>
-                        {item.title} × {item.quantity}
-                      </span>
-                      <span className="font-mono tabular-nums whitespace-nowrap">
-                        {formatMoney(item.total, currency)}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+                      {/* Status Badge */}
+                      <td className="py-3.5 px-3 align-middle whitespace-nowrap">
+                        <span
+                          data-testid={`order-status-badge-${order.id}`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-medium border rounded-full whitespace-nowrap ${
+                            TONE_BADGE_CLASSES[meta.tone]
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`w-1.5 h-1.5 rounded-full ${TONE_DOT_CLASSES[meta.tone]}`}
+                          />
+                          <StatusIcon status={order.status} className="w-3.5 h-3.5" />
+                          {meta.label}
+                        </span>
+                      </td>
 
-                {/* Wallet Payment Applied Summary */}
-                {(order.walletAmountUsed ?? 0) > 0 && (
-                  <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                      <Wallet className="w-3.5 h-3.5 text-teal-800 shrink-0" />
-                      Paid from Wallet Balance
-                      {order.walletRefunded ? ' (Refunded to wallet)' : ''}
-                    </span>
-                    <span className="font-mono tabular-nums font-semibold text-slate-900">
-                      {formatMoney(order.walletAmountUsed!, currency)}
-                    </span>
-                  </div>
-                )}
+                      {/* Total */}
+                      <td className="py-3.5 px-3 align-middle text-right whitespace-nowrap font-mono tabular-nums font-semibold text-slate-900">
+                        {formatMoney(order.total, currency)}
+                      </td>
 
-                {/* Cashback Reward Summary */}
-                {(order.cashbackAmount ?? 0) > 0 && (
-                  <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-teal-800">
-                      <Coins className="w-3.5 h-3.5 shrink-0" />
-                      Cashback Reward (Order #{order.customerOrderSequence ?? 2} ·{' '}
-                      <span className="capitalize">{order.cashbackStatus ?? 'credited'}</span>)
-                    </span>
-                    <span className="font-mono tabular-nums font-semibold text-teal-800">
-                      {order.cashbackStatus === 'reversed' ? '' : '+'}
-                      {formatMoney(order.cashbackAmount!, currency)}
-                    </span>
-                  </div>
-                )}
-
-                {/* Latest Atelier / Admin Note */}
-                {latestNote && (
-                  <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-baseline justify-between gap-2 text-xs text-slate-500">
-                    <p>
-                      <span className="font-medium text-slate-700">{latestNote.author}:</span>{' '}
-                      {latestNote.text}
-                    </p>
-                    <span className="font-mono text-[11px] text-slate-400">
-                      {latestNote.createdAt.slice(0, 10)}
-                    </span>
-                  </div>
-                )}
-              </article>
-            );
-          })}
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <TablePagination
-              meta={pagedOrders}
-              onPageChange={setPage}
-              onPageSizeChange={(n) => {
-                setPageSize(n);
-                setPage(1);
-              }}
-              testId="account-orders-pagination"
-            />
+                      {/* Actions */}
+                      <td className="py-3.5 px-4 align-middle text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <Link
+                            href={`/account/orders/${order.id}`}
+                            data-testid={`client-order-details-link-${order.id}`}
+                            aria-label={`View details for order ${order.number}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 hover:border-teal-800 hover:text-teal-800 rounded-md"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Details
+                          </Link>
+                          <button
+                            type="button"
+                            title="Reorder items"
+                            aria-label={`Reorder items from order ${order.number}`}
+                            onClick={() => {
+                              if (order.orderType === 'wholesale') {
+                                order.items.forEach((item) =>
+                                  addToWholesaleCart(item.productId, item.quantity, item.variationId)
+                                );
+                              } else {
+                                order.items.forEach((item) =>
+                                  addToCart(item.productId, item.quantity, item.variationId)
+                                );
+                              }
+                            }}
+                            className="inline-flex items-center justify-center p-1.5 2xl:px-2.5 text-xs font-medium text-slate-600 border border-slate-200 hover:border-slate-400 hover:text-slate-900 rounded-md cursor-pointer"
+                          >
+                            <RotateCw className="w-3.5 h-3.5" />
+                            <span className="hidden 2xl:inline 2xl:ml-1">Reorder</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
+
+          <TablePagination
+            meta={pagedOrders}
+            onPageChange={setPage}
+            onPageSizeChange={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+            testId="account-orders-pagination"
+          />
         </div>
       )}
     </div>

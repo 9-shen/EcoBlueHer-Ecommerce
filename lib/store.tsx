@@ -34,6 +34,10 @@ import {
   buildAdminAssignedOrder,
   type CreateAdminOrderInput,
 } from './admin-order';
+import {
+  applyAdminOrderEdit,
+  type UpdateAdminOrderInput,
+} from './admin-order-edit';
 import { sanitizeCategorySeo } from './category-seo';
 import {
   DEFAULT_CATEGORY_ID,
@@ -230,6 +234,10 @@ interface AppContextValue {
   // Checkout & Orders
   placeOrder: (input: PlaceOrderInput) => { ok: boolean; order?: Order; error?: string };
   createAdminOrder: (input: CreateAdminOrderInput) => { ok: boolean; order?: Order; error?: string };
+  updateAdminOrder: (
+    orderId: string,
+    input: UpdateAdminOrderInput
+  ) => { ok: boolean; order?: Order; error?: string };
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string) => void;
   addOrderNote: (orderId: string, text: string) => void;
   // Catalog CRUD
@@ -1976,6 +1984,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [currentUser, state, showToast]
   );
 
+  const updateAdminOrder = useCallback(
+    (orderId: string, input: UpdateAdminOrderInput) => {
+      const targetOrder = state.orders.find((o) => o.id === orderId);
+      if (!targetOrder) {
+        const error = 'Order not found.';
+        showToast(error, 'error');
+        return { ok: false, error };
+      }
+
+      const result = applyAdminOrderEdit({
+        actor: currentUser,
+        order: targetOrder,
+        input,
+        users: state.users,
+        products: state.products,
+        categories: state.categories,
+        commissions: state.commissions,
+        mlmLevels: state.mlmLevels,
+        settings: state.settings,
+      });
+
+      if (!result.ok) {
+        showToast(result.error, 'error');
+        return { ok: false, error: result.error };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => (o.id === orderId ? result.order : o)),
+        products: result.updatedProducts,
+        commissions: result.updatedCommissions,
+        users: result.updatedUsers,
+        walletTransactions: [...result.walletTransactions, ...prev.walletTransactions],
+      }));
+
+      showToast(`Order ${result.order.number} updated`);
+      return { ok: true, order: result.order };
+    },
+    [currentUser, state, showToast]
+  );
+
   const updateOrderStatus = useCallback(
     (orderId: string, status: OrderStatus, note?: string) => {
       setState((prev) => {
@@ -2843,6 +2892,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         captureReferralCode,
         placeOrder,
         createAdminOrder,
+        updateAdminOrder,
         updateOrderStatus,
         addOrderNote,
         saveProduct,

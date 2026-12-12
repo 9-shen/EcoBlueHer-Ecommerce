@@ -44,7 +44,7 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
   );
 
   const unseenOrderUpdatesCount = useMemo(() => {
-    if (!hydrated || !currentUser || pathname === '/account/orders') return 0;
+    if (!hydrated || !currentUser || pathname.startsWith('/account/orders')) return 0;
     const myOrders = state.orders.filter(
       (o) =>
         o.userId === currentUser.id ||
@@ -100,11 +100,17 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
                   const active =
                     pathname === item.href ||
                     (item.href === '/account/wholesale' &&
-                      pathname.startsWith('/account/wholesale'));
+                      pathname.startsWith('/account/wholesale')) ||
+                    (item.href === '/account/orders' &&
+                      pathname.startsWith('/account/orders'));
                   const showOrderBadge =
                     item.href === '/account/orders' && unseenOrderUpdatesCount > 0;
                   const showWholesaleCount =
                     item.href === '/account/wholesale' && wholesaleUnitsCount > 0;
+                  const minWholesaleQty = Math.max(
+                    1,
+                    Math.floor(state.settings.wholesaleMinOrderQty || 5)
+                  );
                   return (
                     <Link
                       key={item.href}
@@ -136,7 +142,7 @@ export default function AccountLayout({ children }: { children: React.ReactNode 
                             active ? 'text-teal-300' : 'text-teal-800 font-semibold'
                           }`}
                         >
-                          {wholesaleUnitsCount}/5+
+                          {wholesaleUnitsCount}/{minWholesaleQty}+
                         </span>
                       )}
                     </Link>
