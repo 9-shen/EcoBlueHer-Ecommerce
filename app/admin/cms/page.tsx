@@ -2,7 +2,10 @@
 
 import React, { useState } from 'react';
 import { HomepageSectionBuilder } from '@/components/admin/HomepageSectionBuilder';
+import { ShopMegaMenuEditor } from '@/components/admin/ShopMegaMenuEditor';
+import { StorefrontAppearanceEditor } from '@/components/admin/StorefrontAppearanceEditor';
 import { useApp } from '@/lib/store';
+import { resolveSectionDesign } from '@/lib/storefront-theme';
 import type { CmsPage, HeroSlide } from '@/lib/types';
 
 function SlidesEditor({
@@ -99,12 +102,25 @@ function SlidesEditor({
 }
 
 export default function AdminCmsPage() {
-  const { hydrated, state, saveSlides, saveHomepageBlocks, savePage, markContactMessageStatus } =
-    useApp();
+  const {
+    hydrated,
+    state,
+    saveSlides,
+    saveHomepageBlocks,
+    saveStorefrontTheme,
+    saveShopMegaMenu,
+    savePage,
+    markContactMessageStatus,
+  } = useApp();
 
   const [selectedPage, setSelectedPage] = useState<CmsPage>(state.pages[0]);
 
   const hydrationKey = hydrated ? 'hydrated' : 'initial';
+  const storefrontDesign = resolveSectionDesign(null, state.settings.storefrontTheme);
+  const sampleProduct =
+    state.products.find((p) => p.status === 'published' && p.stockQty > 0) ??
+    state.products[0] ??
+    null;
 
   return (
     <div className="space-y-8">
@@ -113,16 +129,27 @@ export default function AdminCmsPage() {
           CMS &amp; Dynamic Storefront
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-0.5">
-          Edit homepage slider campaigns, manage Categories Carousel, Flash Sales, and Category
-          Showcase sections, update static pages, and read contact inquiries.
+          Customize storefront theme colors, navigation mega menu, product card design, Grid/Carousel
+          section layouts, hero slider campaigns, and static pages.
         </p>
       </div>
 
-      {/* Hero Slider Manager */}
-      <SlidesEditor
-        key={`slides-${hydrationKey}`}
-        initialSlides={state.slides}
-        onSave={saveSlides}
+      {/* Navigation & Shop Mega Menu Configurator */}
+      <ShopMegaMenuEditor
+        key={`megamenu-${hydrationKey}`}
+        initialConfig={state.settings.shopMegaMenu}
+        categories={state.categories}
+        products={state.products}
+        primaryColor={storefrontDesign.primaryColor}
+        onSave={saveShopMegaMenu}
+      />
+
+      {/* Storefront Theme & Product Card Customizer */}
+      <StorefrontAppearanceEditor
+        key={`theme-${hydrationKey}`}
+        initialTheme={state.settings.storefrontTheme}
+        sampleProduct={sampleProduct}
+        onSave={saveStorefrontTheme}
       />
 
       {/* Homepage Section Builder */}
@@ -132,6 +159,13 @@ export default function AdminCmsPage() {
         categories={state.categories}
         products={state.products}
         onSave={saveHomepageBlocks}
+      />
+
+      {/* Hero Slider Manager */}
+      <SlidesEditor
+        key={`slides-${hydrationKey}`}
+        initialSlides={state.slides}
+        onSave={saveSlides}
       />
 
       {/* Pages Editor & Contact Inbox */}

@@ -4,12 +4,13 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { StorefrontShell } from '@/components/StorefrontShell';
-import { ProductCard } from '@/components/ProductCard';
 import { SafeImage } from '@/components/SafeImage';
 import { CategoriesCarouselSection } from '@/components/storefront/CategoriesCarouselSection';
 import { CategoryShowcaseSection } from '@/components/storefront/CategoryShowcaseSection';
 import { FlashSalesSection } from '@/components/storefront/FlashSalesSection';
+import { ProductCollectionLayout } from '@/components/storefront/ProductCollectionLayout';
 import { useApp } from '@/lib/store';
+import { resolveSectionDesign } from '@/lib/storefront-theme';
 
 export default function HomePage() {
   const { state } = useApp();
@@ -116,33 +117,50 @@ export default function HomePage() {
         }
 
         if (block.type === 'featured_products') {
-          const items = publishedProducts.slice(0, block.itemCount || 6);
+          const items = publishedProducts.slice(0, block.itemCount || 8);
+          const design = resolveSectionDesign(block, state.settings.storefrontTheme);
+          const hasCustomSurface = design.sectionBackgroundColor !== 'transparent';
           return (
             <section
               key={block.id}
               data-testid={`homepage-section-${block.id}`}
-              className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-14"
+              className="max-w-[1536px] mx-auto px-5 sm:px-8 lg:px-12 py-10"
             >
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-8 border-b border-slate-200">
-                <div>
-                  <h2 className="font-display text-2xl sm:text-3xl font-medium text-slate-900 tracking-tight">
-                    {block.title}
-                  </h2>
-                  <p className="mt-2 text-sm text-slate-600 max-w-xl">{block.subtitle}</p>
+              <div
+                style={
+                  hasCustomSurface
+                    ? { backgroundColor: design.sectionBackgroundColor }
+                    : undefined
+                }
+                className={
+                  hasCustomSurface
+                    ? 'rounded-2xl border border-slate-200/80 p-5 sm:p-7'
+                    : ''
+                }
+              >
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-slate-200">
+                  <div>
+                    <h2 className="font-display text-2xl sm:text-3xl font-medium text-slate-900 tracking-tight">
+                      {block.title}
+                    </h2>
+                    <p className="mt-1.5 text-sm text-slate-600 max-w-xl">{block.subtitle}</p>
+                  </div>
+                  <Link
+                    href="/shop"
+                    style={{ color: design.primaryColor }}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold hover:opacity-80 whitespace-nowrap shrink-0"
+                  >
+                    {block.ctaLabel || 'View all objects'}
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
                 </div>
-                <Link
-                  href="/shop"
-                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-800 hover:text-teal-950 whitespace-nowrap shrink-0"
-                >
-                  View all objects
-                  <ArrowRight className="w-4 h-4" />
-                </Link>
-              </div>
 
-              <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 lg:gap-7">
-                {items.map((product) => (
-                  <ProductCard key={product.id} product={product} />
-                ))}
+                <ProductCollectionLayout
+                  products={items}
+                  design={design}
+                  sectionLabel={block.title}
+                  testId={`section-collection-${block.id}`}
+                />
               </div>
             </section>
           );

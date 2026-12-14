@@ -1,13 +1,25 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Menu, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronDown,
+  Menu,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { formatMoney, getEffectiveProductPrice } from '@/lib/commission-engine';
+import { mergeShopMegaMenuConfig, resolveMegaMenuCategories } from '@/lib/mega-menu';
 import { formatVariationLabel, getEffectiveVariationPrice } from '@/lib/product-variants';
 import { useApp } from '@/lib/store';
+import { resolveSectionDesign } from '@/lib/storefront-theme';
 import { SafeImage } from './SafeImage';
+import { ShopMegaMenuPanel } from './storefront/ShopMegaMenuPanel';
 import type { CurrencyCode } from '@/lib/types';
 
 function ReferralCaptureListener() {
@@ -48,7 +60,114 @@ export function StorefrontShell({
     setCurrency,
     attribution,
   } = useApp();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [mobileMenuPath, setMobileMenuPath] = useState<string | null>(null);
+  const [mobileShopOpen, setMobileShopOpen] = useState(false);
+  const [megaMenuPath, setMegaMenuPath] = useState<string | null>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openedByHoverAtRef = useRef<number>(0);
+
+  const mobileMenuOpen = mobileMenuPath === pathname;
+  const megaMenuOpen = megaMenuPath === pathname;
+
+  const setMobileMenuOpen = (open: boolean | ((prev: boolean) => boolean)) => {
+    setMobileMenuPath((prev) => {
+      const current = prev === pathname;
+      const next = typeof open === 'function' ? open(current) : open;
+      return next ? pathname : null;
+    });
+  };
+
+  const setMegaMenuOpen = (open: boolean | ((prev: boolean) => boolean)) => {
+    setMegaMenuPath((prev) => {
+      const current = prev === pathname;
+      const next = typeof open === 'function' ? open(current) : open;
+      return next ? pathname : null;
+    });
+  };
+
+  const storefrontDesign = useMemo(
+    () => resolveSectionDesign(null, state.settings.storefrontTheme),
+    [state.settings.storefrontTheme]
+  );
+
+  const megaMenuConfig = useMemo(
+    () => mergeShopMegaMenuConfig(state.settings.shopMegaMenu),
+    [state.settings.shopMegaMenu]
+  );
+
+  const megaMenuCategories = useMemo(
+    () => resolveMegaMenuCategories(state.categories, state.products, megaMenuConfig),
+    [state.categories, state.products, megaMenuConfig]
+  );
+
+  const activeMobilePromos = useMemo(
+    () =>
+      megaMenuConfig.showPromoCards
+        ? megaMenuConfig.promoCards.filter((c) => c.active).slice(0, 2)
+        : [],
+    [megaMenuConfig]
+  );
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const closeMegaMenuNow = () => {
+    clearCloseTimer();
+    openedByHoverAtRef.current = 0;
+    setMegaMenuPath(null);
+  };
+
+  const openMegaMenu = () => {
+    if (!megaMenuConfig.enabled) return;
+    clearCloseTimer();
+    if (!megaMenuOpen) {
+      openedByHoverAtRef.current = Date.now();
+    }
+    setMegaMenuPath(pathname);
+  };
+
+  const scheduleCloseMegaMenu = () => {
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      openedByHoverAtRef.current = 0;
+      setMegaMenuPath(null);
+    }, 150);
+  };
+
+  useEffect(() => {
+    return () => clearCloseTimer();
+  }, []);
+
+  // Escape & outside click dismissal for desktop mega menu
+  useEffect(() => {
+    if (!megaMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        openedByHoverAtRef.current = 0;
+        setMegaMenuPath(null);
+      }
+    };
+    const handlePointerDown = (e: MouseEvent) => {
+      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+        openedByHoverAtRef.current = 0;
+        setMegaMenuPath(null);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [megaMenuOpen]);
+
+  const isAdminUser = Boolean(currentUser && currentUser.role !== 'customer');
 
   const totalItems = cart.reduce((sum, i) => sum + i.quantity, 0);
   const cartLines = cart
@@ -85,9 +204,13 @@ export function StorefrontShell({
         <ReferralCaptureListener />
       </Suspense>
 
-      {/* Strict 3-Zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 bg-[#FAFAFA]/95 backdrop-blur border-b border-slate-200">
-        <div className={`${containerClass} h-16 flex items-center justify-between gap-8`}>
+      {/* Strict 3-Zone Top Bar Contract with Interactive Shop Mega Menu */}
+      <header
+        ref={headerRef}
+        onMouseLeave={scheduleCloseMegaMenu}
+        className="sticky top-0 z-40 bg-[#FAFAFA]/95 backdrop-blur border-b border-slate-200"
+      >
+        <div className={`${containerClass} h-16 flex items-center justify-between gap-6 lg:gap-8`}>
           {/* Zone 1: Single-line Brand Wordmark */}
           <Link
             href="/"
@@ -96,102 +219,418 @@ export function StorefrontShell({
             {state.settings.storeName}
           </Link>
 
-          {/* Zone 2: 5 concise single-line nav links */}
+          {/* Zone 2: Clean single-line navigation links */}
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600"
+            className="hidden lg:flex items-center gap-7 text-sm font-medium text-slate-600"
           >
             <Link
-              href="/shop"
+              href="/"
               className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                pathname.startsWith('/shop') ? 'text-slate-900 underline underline-offset-8 decoration-teal-700' : ''
+                pathname === '/'
+                  ? 'text-slate-900 underline underline-offset-8 decoration-emerald-600'
+                  : ''
               }`}
             >
-              Shop
+              Home
             </Link>
+
+            {/* Shop Link + Mega Menu Trigger */}
+            <div
+              className="relative flex items-center"
+              onMouseEnter={openMegaMenu}
+            >
+              <Link
+                href="/shop"
+                onClick={closeMegaMenuNow}
+                className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
+                  pathname.startsWith('/shop') || pathname.startsWith('/categories')
+                    ? 'text-slate-900 underline underline-offset-8 decoration-emerald-600'
+                    : ''
+                }`}
+              >
+                Shop
+              </Link>
+              {megaMenuConfig.enabled && (
+                <button
+                  type="button"
+                  data-testid="shop-mega-menu-trigger"
+                  onClick={() => {
+                    clearCloseTimer();
+                    if (
+                      openedByHoverAtRef.current > 0 &&
+                      Date.now() - openedByHoverAtRef.current < 400
+                    ) {
+                      openedByHoverAtRef.current = 0;
+                      setMegaMenuPath(pathname);
+                      return;
+                    }
+                    openedByHoverAtRef.current = 0;
+                    setMegaMenuOpen((v) => !v);
+                  }}
+                  aria-expanded={megaMenuOpen}
+                  aria-haspopup="true"
+                  aria-label="Open Shop categories menu"
+                  className="ml-1 p-1 text-slate-500 hover:text-slate-900 rounded transition-colors cursor-pointer"
+                >
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                      megaMenuOpen ? 'rotate-180 text-emerald-700' : ''
+                    }`}
+                  />
+                </button>
+              )}
+            </div>
+
             <Link
               href="/about"
               className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                pathname === '/about' ? 'text-slate-900 underline underline-offset-8 decoration-teal-700' : ''
+                pathname === '/about'
+                  ? 'text-slate-900 underline underline-offset-8 decoration-emerald-600'
+                  : ''
               }`}
             >
               About
             </Link>
+
             <Link
               href="/contact"
               className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                pathname === '/contact' ? 'text-slate-900 underline underline-offset-8 decoration-teal-700' : ''
+                pathname === '/contact'
+                  ? 'text-slate-900 underline underline-offset-8 decoration-emerald-600'
+                  : ''
               }`}
             >
               Contact
             </Link>
-            <Link
-              href={currentUser ? '/account' : '/login'}
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                pathname.startsWith('/account') || pathname === '/login'
-                  ? 'text-slate-900 underline underline-offset-8 decoration-teal-700'
-                  : ''
-              }`}
-            >
-              {currentUser ? 'Account' : 'Sign In'}
-            </Link>
-            <Link
-              href="/admin"
-              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
-                pathname.startsWith('/admin') ? 'text-slate-900 underline underline-offset-8 decoration-teal-700' : ''
-              }`}
-            >
-              Admin
-            </Link>
+
+            {currentUser ? (
+              <div className="flex items-center gap-5">
+                <Link
+                  href="/account"
+                  className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
+                    pathname.startsWith('/account')
+                      ? 'text-slate-900 underline underline-offset-8 decoration-emerald-600'
+                      : ''
+                  }`}
+                >
+                  Account
+                </Link>
+                {isAdminUser && (
+                  <Link
+                    href="/admin"
+                    className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
+                      pathname.startsWith('/admin')
+                        ? 'text-slate-900 underline underline-offset-8 decoration-emerald-600'
+                        : ''
+                    }`}
+                  >
+                    Admin
+                  </Link>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2.5 whitespace-nowrap shrink-0">
+                <Link
+                  href="/login"
+                  className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 ${
+                    pathname === '/login'
+                      ? 'text-slate-900 underline underline-offset-8 decoration-emerald-600'
+                      : ''
+                  }`}
+                >
+                  Login
+                </Link>
+                <span aria-hidden="true" className="text-slate-300 select-none">
+                  /
+                </span>
+                <Link
+                  href="/register"
+                  style={pathname === '/register' ? undefined : { color: storefrontDesign.primaryColor }}
+                  className={`font-semibold hover:opacity-80 transition-opacity whitespace-nowrap shrink-0 ${
+                    pathname === '/register'
+                      ? 'text-slate-900 underline underline-offset-8 decoration-emerald-600'
+                      : ''
+                  }`}
+                >
+                  Sign Up
+                </Link>
+              </div>
+            )}
           </nav>
 
-          {/* Zone 3: 1 primary action + mobile menu button */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 3: Primary Bag CTA + Mobile Menu Toggle */}
+          <div className="flex items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setCartOpen(true)}
               aria-label={`Open shopping bag (${totalItems} items)`}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-teal-800 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              style={{
+                backgroundColor: storefrontDesign.primaryColor,
+                color: storefrontDesign.primaryTextColor,
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-lg hover:brightness-95 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShoppingBag className="w-4 h-4" />
               <span className="tabular-nums">Bag ({totalItems})</span>
             </button>
             <button
               type="button"
+              data-testid="mobile-menu-toggle"
               onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-expanded={mobileMenuOpen}
               aria-label="Toggle mobile navigation"
-              className="md:hidden p-2.5 text-slate-700 hover:text-slate-900 rounded-md border border-slate-200"
+              className="lg:hidden inline-flex items-center justify-center w-11 h-11 text-slate-700 hover:text-slate-900 rounded-lg border border-slate-200 bg-white cursor-pointer"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
 
-        {/* Mobile Nav Drawer */}
+        {/* Desktop Full-Width Shop Mega Menu Dropdown */}
+        {megaMenuConfig.enabled && megaMenuOpen && (
+          <div
+            onMouseEnter={openMegaMenu}
+            onMouseLeave={scheduleCloseMegaMenu}
+            className="hidden lg:block absolute inset-x-0 top-full z-40"
+          >
+            <ShopMegaMenuPanel
+              config={megaMenuConfig}
+              categories={megaMenuCategories}
+              primaryColor={storefrontDesign.primaryColor}
+              onNavigate={closeMegaMenuNow}
+            />
+          </div>
+        )}
+
+        {/* Responsive Mobile Navigation Drawer (with Expandable Shop Mega Menu) */}
         {mobileMenuOpen && (
           <nav
             aria-label="Mobile navigation"
-            className="md:hidden border-t border-slate-200 bg-white px-4 py-4 flex flex-col gap-3 text-sm font-medium text-slate-700"
+            data-testid="mobile-nav-drawer"
+            className="lg:hidden border-t border-slate-200 bg-white max-h-[calc(100dvh-4rem)] overflow-y-auto shadow-lg"
           >
-            <Link href="/shop" onClick={() => setMobileMenuOpen(false)} className="py-2">
-              Shop Collection
-            </Link>
-            <Link href="/about" onClick={() => setMobileMenuOpen(false)} className="py-2">
-              About
-            </Link>
-            <Link href="/contact" onClick={() => setMobileMenuOpen(false)} className="py-2">
-              Contact
-            </Link>
-            <Link
-              href={currentUser ? '/account' : '/login'}
-              onClick={() => setMobileMenuOpen(false)}
-              className="py-2"
-            >
-              {currentUser ? `Account (${currentUser.name})` : 'Sign In / Register'}
-            </Link>
-            <Link href="/admin" onClick={() => setMobileMenuOpen(false)} className="py-2 text-teal-800">
-              Admin Dashboard
-            </Link>
+            <div className="px-5 py-4 space-y-1">
+              <Link
+                href="/"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center justify-between min-h-11 px-2 rounded-lg text-sm font-medium ${
+                  pathname === '/' ? 'bg-emerald-50 text-emerald-900 font-semibold' : 'text-slate-800 hover:bg-slate-50'
+                }`}
+              >
+                Home
+              </Link>
+
+              {/* Expandable Shop Mega Menu Accordion */}
+              <div>
+                <div className="flex items-center justify-between min-h-11 rounded-lg hover:bg-slate-50">
+                  <Link
+                    href="/shop"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className={`flex-1 py-2.5 px-2 text-sm font-medium ${
+                      pathname.startsWith('/shop') ? 'text-emerald-800 font-semibold' : 'text-slate-800'
+                    }`}
+                  >
+                    Shop
+                  </Link>
+                  {megaMenuConfig.enabled && (
+                    <button
+                      type="button"
+                      data-testid="mobile-shop-accordion-toggle"
+                      onClick={() => setMobileShopOpen((v) => !v)}
+                      aria-expanded={mobileShopOpen}
+                      aria-label="Toggle Shop categories"
+                      className="inline-flex items-center justify-center w-11 h-11 text-slate-600 hover:text-slate-900 rounded-lg cursor-pointer"
+                    >
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform duration-150 ${
+                          mobileShopOpen ? 'rotate-180 text-emerald-700' : ''
+                        }`}
+                      />
+                    </button>
+                  )}
+                </div>
+
+                {megaMenuConfig.enabled && mobileShopOpen && (
+                  <div
+                    data-testid="mobile-shop-mega-content"
+                    className="mt-1 mb-3 pl-2 pr-1 space-y-4 border-t border-slate-100 pt-3"
+                  >
+                    <div className="flex items-center justify-between text-xs font-semibold">
+                      <span className="text-slate-500">{megaMenuConfig.heading}</span>
+                      <Link
+                        href="/shop"
+                        onClick={() => setMobileMenuOpen(false)}
+                        style={{ color: storefrontDesign.primaryColor }}
+                        className="inline-flex items-center gap-1"
+                      >
+                        {megaMenuConfig.viewAllLabel}
+                        <ArrowRight className="w-3 h-3" />
+                      </Link>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {megaMenuCategories.map(({ category, subcategories, productCount, thumbnail }) => (
+                        <div
+                          key={category.id}
+                          className="flex items-start gap-3 p-2 rounded-lg bg-slate-50/80 border border-slate-100"
+                        >
+                          {megaMenuConfig.showCategoryThumbnails && (
+                            <Link
+                              href={`/shop?category=${encodeURIComponent(category.slug)}`}
+                              onClick={() => setMobileMenuOpen(false)}
+                              className="w-11 h-11 rounded-md overflow-hidden bg-slate-200 shrink-0 block"
+                            >
+                              {thumbnail ? (
+                                <SafeImage
+                                  src={thumbnail}
+                                  alt={category.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex items-center justify-center text-[10px] font-semibold text-slate-500">
+                                  {category.name.slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                            </Link>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <Link
+                              href={`/shop?category=${encodeURIComponent(category.slug)}`}
+                              onClick={() => setMobileMenuOpen(false)}
+                              className="flex items-baseline justify-between gap-2 text-xs font-semibold text-slate-900"
+                            >
+                              <span className="truncate">{category.name}</span>
+                              {megaMenuConfig.showProductCounts && (
+                                <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                                  {productCount}
+                                </span>
+                              )}
+                            </Link>
+                            {megaMenuConfig.showSubcategories && subcategories.length > 0 && (
+                              <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-1 text-[11px] text-slate-500">
+                                {subcategories.map((sub) => (
+                                  <Link
+                                    key={sub.id}
+                                    href={`/shop?category=${encodeURIComponent(sub.slug)}`}
+                                    onClick={() => setMobileMenuOpen(false)}
+                                    className="hover:text-slate-900"
+                                  >
+                                    {sub.name}
+                                  </Link>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {activeMobilePromos.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                        {activeMobilePromos.map((card) => (
+                          <Link
+                            key={card.id}
+                            href={card.href}
+                            onClick={() => setMobileMenuOpen(false)}
+                            className="relative block rounded-xl overflow-hidden bg-slate-900 h-28"
+                          >
+                            <SafeImage
+                              src={card.image}
+                              alt={card.title}
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/30 to-transparent" />
+                            <div className="absolute inset-x-0 bottom-0 p-3">
+                              <p className="text-xs font-semibold text-white truncate">
+                                {card.title}
+                              </p>
+                              {card.subtitle && (
+                                <p className="text-[11px] text-slate-200 truncate">
+                                  {card.subtitle}
+                                </p>
+                              )}
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <Link
+                href="/about"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center justify-between min-h-11 px-2 rounded-lg text-sm font-medium ${
+                  pathname === '/about' ? 'bg-emerald-50 text-emerald-900 font-semibold' : 'text-slate-800 hover:bg-slate-50'
+                }`}
+              >
+                About
+              </Link>
+
+              <Link
+                href="/contact"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`flex items-center justify-between min-h-11 px-2 rounded-lg text-sm font-medium ${
+                  pathname === '/contact' ? 'bg-emerald-50 text-emerald-900 font-semibold' : 'text-slate-800 hover:bg-slate-50'
+                }`}
+              >
+                Contact
+              </Link>
+
+              {/* Auth Actions */}
+              <div className="pt-3 mt-2 border-t border-slate-100">
+                {currentUser ? (
+                  <div className="space-y-1.5">
+                    <Link
+                      href="/account"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center justify-between min-h-11 px-3 rounded-lg bg-slate-50 text-sm font-semibold text-slate-900"
+                    >
+                      <span>Account ({currentUser.name})</span>
+                      <ArrowRight className="w-4 h-4 text-slate-400" />
+                    </Link>
+                    {isAdminUser && (
+                      <Link
+                        href="/admin"
+                        onClick={() => setMobileMenuOpen(false)}
+                        style={{ color: storefrontDesign.primaryColor }}
+                        className="flex items-center justify-between min-h-11 px-3 rounded-lg text-sm font-semibold hover:bg-emerald-50/60"
+                      >
+                        <span>Admin Dashboard</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </Link>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <Link
+                      href="/login"
+                      onClick={() => setMobileMenuOpen(false)}
+                      style={{
+                        borderColor: storefrontDesign.primaryColor,
+                        color: storefrontDesign.primaryColor,
+                      }}
+                      className="inline-flex items-center justify-center min-h-11 px-4 text-sm font-semibold rounded-lg border bg-white"
+                    >
+                      Login
+                    </Link>
+                    <Link
+                      href="/register"
+                      onClick={() => setMobileMenuOpen(false)}
+                      style={{
+                        backgroundColor: storefrontDesign.primaryColor,
+                        color: storefrontDesign.primaryTextColor,
+                      }}
+                      className="inline-flex items-center justify-center min-h-11 px-4 text-sm font-semibold rounded-lg"
+                    >
+                      Sign Up
+                    </Link>
+                  </div>
+                )}
+              </div>
+            </div>
           </nav>
         )}
       </header>
@@ -220,7 +659,7 @@ export function StorefrontShell({
                 <span>PayPal</span>
               </div>
               {attribution && (
-                <p className="mt-4 text-xs text-teal-800 font-mono">
+                <p className="mt-4 text-xs text-emerald-700 font-mono">
                   Partner referral active: {attribution.code}
                 </p>
               )}
@@ -294,7 +733,12 @@ export function StorefrontShell({
 
       {/* Slide-Over Cart Drawer */}
       {cartOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label="Shopping Bag">
+        <div
+          className="fixed inset-0 z-50 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Shopping Bag"
+        >
           <div
             className="fixed inset-0 bg-slate-950/40 backdrop-blur-[1px]"
             onClick={() => setCartOpen(false)}
@@ -325,7 +769,11 @@ export function StorefrontShell({
                   <Link
                     href="/shop"
                     onClick={() => setCartOpen(false)}
-                    className="mt-5 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-teal-800 rounded-md transition-colors"
+                    style={{
+                      backgroundColor: storefrontDesign.primaryColor,
+                      color: storefrontDesign.primaryTextColor,
+                    }}
+                    className="mt-5 px-4 py-2 text-sm font-semibold rounded-md hover:brightness-95 transition-all"
                   >
                     Browse Collection
                   </Link>
@@ -347,12 +795,12 @@ export function StorefrontShell({
                             <Link
                               href={`/product/${line.product.slug}`}
                               onClick={() => setCartOpen(false)}
-                              className="block text-sm font-semibold text-slate-900 hover:text-teal-800 truncate"
+                              className="block text-sm font-semibold text-slate-900 hover:text-emerald-700 truncate"
                             >
                               {line.product.title}
                             </Link>
                             {line.variationLabel && (
-                              <p className="text-xs text-teal-800 mt-0.5 truncate">
+                              <p className="text-xs text-emerald-700 mt-0.5 truncate">
                                 {line.variationLabel}
                               </p>
                             )}
@@ -430,7 +878,11 @@ export function StorefrontShell({
                 <Link
                   href="/checkout"
                   onClick={() => setCartOpen(false)}
-                  className="mt-4 w-full inline-flex items-center justify-center px-5 py-3 text-sm font-semibold text-white bg-teal-800 hover:bg-teal-900 rounded-md transition-colors"
+                  style={{
+                    backgroundColor: storefrontDesign.primaryColor,
+                    color: storefrontDesign.primaryTextColor,
+                  }}
+                  className="mt-4 w-full inline-flex items-center justify-center px-5 py-3 text-sm font-semibold rounded-md hover:brightness-95 transition-all"
                 >
                   Proceed to Checkout
                 </Link>

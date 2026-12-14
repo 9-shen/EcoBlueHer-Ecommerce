@@ -8,6 +8,9 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  GalleryHorizontalEnd,
+  LayoutGrid,
+  Palette,
   Plus,
   Save,
   Trash2,
@@ -19,7 +22,18 @@ import {
   reorderHomepageBlocks,
 } from '@/lib/homepage-sections';
 import { isDefaultCategory } from '@/lib/product-media';
-import type { Category, HomepageBlock, Product } from '@/lib/types';
+import {
+  SECTION_BACKGROUND_PRESETS,
+  STOREFRONT_COLOR_PRESETS,
+} from '@/lib/storefront-theme';
+import type {
+  Category,
+  HomepageBlock,
+  Product,
+  StorefrontCardStyle,
+  StorefrontColumns,
+  StorefrontDisplayMode,
+} from '@/lib/types';
 
 interface HomepageSectionBuilderProps {
   initialBlocks: HomepageBlock[];
@@ -175,6 +189,24 @@ export function HomepageSectionBuilder({
                         <span aria-hidden="true">·</span>
                         <span className="text-slate-700 dark:text-slate-300">
                           Category: {assignedCategory.name}
+                        </span>
+                      </>
+                    )}
+                    {(blk.type === 'category_showcase' ||
+                      blk.type === 'flash_sales' ||
+                      blk.type === 'featured_products') && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-mono">
+                          {blk.displayMode === 'carousel' ? 'Carousel' : 'Grid'} ·{' '}
+                          {blk.columns ?? 5} cols
+                          {blk.accentColor && (
+                            <span
+                              title={`Custom accent ${blk.accentColor}`}
+                              className="inline-block w-2.5 h-2.5 rounded-full border border-black/15"
+                              style={{ backgroundColor: blk.accentColor }}
+                            />
+                          )}
                         </span>
                       </>
                     )}
@@ -501,6 +533,193 @@ export function HomepageSectionBuilder({
                           className="mt-1 w-full px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
                         />
                       </label>
+                    </div>
+                  )}
+
+                  {/* Per-Section Design & Layout Customization (Grid / Carousel / Columns / Colors) */}
+                  {(blk.type === 'category_showcase' ||
+                    blk.type === 'flash_sales' ||
+                    blk.type === 'featured_products') && (
+                    <div
+                      data-testid={`cms-section-design-${blk.id}`}
+                      className="pt-4 border-t border-slate-200/80 dark:border-slate-800 space-y-4"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        <Palette className="w-3.5 h-3.5" />
+                        <span>Section Design &amp; Layout Options</span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        {/* Layout Mode */}
+                        <div className="space-y-1.5">
+                          <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                            Display Layout
+                          </span>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {(
+                              [
+                                { id: 'grid', label: 'Grid', icon: LayoutGrid },
+                                { id: 'carousel', label: 'Carousel', icon: GalleryHorizontalEnd },
+                              ] as {
+                                id: StorefrontDisplayMode;
+                                label: string;
+                                icon: typeof LayoutGrid;
+                              }[]
+                            ).map((mode) => {
+                              const Icon = mode.icon;
+                              const active = (blk.displayMode ?? 'grid') === mode.id;
+                              return (
+                                <button
+                                  key={mode.id}
+                                  type="button"
+                                  data-testid={`cms-layout-${blk.id}-${mode.id}`}
+                                  onClick={() => updateBlock(blk.id, { displayMode: mode.id })}
+                                  className={`inline-flex items-center justify-center gap-1 px-2 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
+                                    active
+                                      ? 'border-emerald-700 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
+                                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-400'
+                                  }`}
+                                >
+                                  <Icon className="w-3.5 h-3.5" />
+                                  {mode.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Columns */}
+                        <div className="space-y-1.5">
+                          <span className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                            Desktop Columns
+                          </span>
+                          <div className="grid grid-cols-4 gap-1">
+                            {([3, 4, 5, 6] as StorefrontColumns[]).map((col) => {
+                              const active = (blk.columns ?? 5) === col;
+                              return (
+                                <button
+                                  key={col}
+                                  type="button"
+                                  data-testid={`cms-cols-${blk.id}-${col}`}
+                                  onClick={() => updateBlock(blk.id, { columns: col })}
+                                  className={`py-1.5 text-xs font-mono font-semibold rounded-md border cursor-pointer ${
+                                    active
+                                      ? 'border-emerald-700 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
+                                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-400'
+                                  }`}
+                                >
+                                  {col}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Card Style Override */}
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Card Style
+                          <select
+                            value={blk.cardStyle ?? 'inherit'}
+                            onChange={(e) =>
+                              updateBlock(blk.id, {
+                                cardStyle: e.target.value as 'inherit' | StorefrontCardStyle,
+                              })
+                            }
+                            className="mt-1.5 w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                          >
+                            <option value="inherit">Inherit Global Theme</option>
+                            <option value="commerce_dual">Commerce Dual-CTA</option>
+                            <option value="classic_minimal">Classic Minimal</option>
+                          </select>
+                        </label>
+
+                        {/* Background Surface */}
+                        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
+                          Section Surface
+                          <select
+                            value={blk.backgroundColor ?? 'transparent'}
+                            onChange={(e) =>
+                              updateBlock(blk.id, { backgroundColor: e.target.value })
+                            }
+                            className="mt-1.5 w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950 text-slate-900 dark:text-white"
+                          >
+                            {SECTION_BACKGROUND_PRESETS.map((bg) => (
+                              <option key={bg.id} value={bg.value}>
+                                {bg.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      {/* Section Accent Color Override */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                            Section Accent Color:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateBlock(blk.id, { accentColor: undefined })}
+                            className={`px-2 py-1 text-[11px] font-medium rounded border cursor-pointer ${
+                              !blk.accentColor
+                                ? 'border-emerald-700 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-500 hover:border-slate-400'
+                            }`}
+                          >
+                            Inherit Global
+                          </button>
+                          {STOREFRONT_COLOR_PRESETS.map((preset) => {
+                            const active =
+                              blk.accentColor?.toLowerCase() === preset.hex.toLowerCase();
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                title={preset.label}
+                                aria-label={`Set ${blk.title} accent to ${preset.label}`}
+                                onClick={() => updateBlock(blk.id, { accentColor: preset.hex })}
+                                className={`w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 cursor-pointer ${
+                                  active ? 'border-slate-900 dark:border-white scale-110' : 'border-white dark:border-slate-800 shadow-xs'
+                                }`}
+                                style={{ backgroundColor: preset.hex }}
+                              />
+                            );
+                          })}
+                          <input
+                            type="color"
+                            aria-label={`Custom accent color for ${blk.title}`}
+                            value={blk.accentColor || '#059669'}
+                            onChange={(e) =>
+                              updateBlock(blk.id, { accentColor: e.target.value })
+                            }
+                            className="w-7 h-7 p-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white cursor-pointer"
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-300">
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={blk.showStockBar ?? true}
+                              onChange={(e) =>
+                                updateBlock(blk.id, { showStockBar: e.target.checked })
+                              }
+                            />
+                            Stock bar
+                          </label>
+                          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={blk.showBuyNow ?? true}
+                              onChange={(e) =>
+                                updateBlock(blk.id, { showBuyNow: e.target.checked })
+                              }
+                            />
+                            Buy Now CTA
+                          </label>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>

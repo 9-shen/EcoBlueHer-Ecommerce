@@ -85,6 +85,8 @@ import {
   isDeclinedPayoutStatus,
   validatePayoutPreference,
 } from './payout-preferences';
+import { mergeShopMegaMenuConfig } from './mega-menu';
+import { mergeStorefrontTheme } from './storefront-theme';
 import type {
   AffiliateAttribution,
   AffiliateLink,
@@ -109,6 +111,8 @@ import type {
   PayoutSource,
   PayoutStatus,
   Product,
+  ShopMegaMenuConfig,
+  StorefrontThemeConfig,
   StoreSettings,
   User,
   WalletTransaction,
@@ -134,6 +138,7 @@ const STORAGE_KEY_WHOLESALE_PRICING_V1 = 'daratlas_wholesale_pricing_seed_v1';
 const STORAGE_KEY_CATEGORY_PRODUCTS_SEED_V1 = 'daratlas_category_products_seed_v1';
 const STORAGE_KEY_REMOVE_CRAFT_STORY_V1 = 'daratlas_remove_craft_story_v1';
 const STORAGE_KEY_SHIPPING_NO_TVA_V1 = 'daratlas_shipping_no_tva_v1';
+const STORAGE_KEY_STOREFRONT_GREEN_THEME_V1 = 'daratlas_storefront_green_theme_v1';
 
 interface PersistedState {
   users: User[];
@@ -282,6 +287,8 @@ interface AppContextValue {
   // CMS & Settings
   saveSlides: (slides: HeroSlide[]) => void;
   saveHomepageBlocks: (blocks: HomepageBlock[]) => void;
+  saveStorefrontTheme: (theme: StorefrontThemeConfig) => void;
+  saveShopMegaMenu: (config: ShopMegaMenuConfig) => void;
   savePage: (page: CmsPage) => void;
   submitContactMessage: (msg: Omit<ContactMessage, 'id' | 'status' | 'createdAt'>) => void;
   markContactMessageStatus: (id: string, status: ContactMessage['status']) => void;
@@ -631,6 +638,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             localStorage.setItem(STORAGE_KEY_SHIPPING_NO_TVA_V1, '1');
           }
 
+          const alreadyMigratedGreenTheme =
+            localStorage.getItem(STORAGE_KEY_STOREFRONT_GREEN_THEME_V1) === '1';
+          if (!alreadyMigratedGreenTheme) {
+            finalHomepageBlocks = finalHomepageBlocks.map((blk) => {
+              if (blk.type === 'flash_sales') {
+                return {
+                  ...blk,
+                  itemCount: blk.itemCount < 5 ? 8 : blk.itemCount,
+                  displayMode: blk.displayMode ?? 'carousel',
+                  columns: blk.columns ?? 5,
+                  accentColor: blk.accentColor ?? '#059669',
+                  cardStyle: blk.cardStyle ?? 'inherit',
+                };
+              }
+              if (blk.type === 'category_showcase') {
+                const isNatural = blk.id === 'blk-cat-2' || blk.categoryId === 'cat-natural-products';
+                return {
+                  ...blk,
+                  itemCount: blk.itemCount <= 3 ? (blk.id === 'blk-cat-1' ? 10 : 8) : blk.itemCount,
+                  displayMode: blk.displayMode ?? (isNatural ? 'carousel' : 'grid'),
+                  columns: blk.columns ?? 5,
+                  backgroundColor: blk.backgroundColor ?? (isNatural ? '#f0fdf4' : 'transparent'),
+                  cardStyle: blk.cardStyle ?? 'inherit',
+                };
+              }
+              return blk;
+            });
+            localStorage.setItem(STORAGE_KEY_STOREFRONT_GREEN_THEME_V1, '1');
+          }
+
           mergedSettings = {
             ...mergedSettings,
             wholesaleMinOrderQty:
@@ -641,6 +678,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             categoryMlmRules: Array.isArray(mergedSettings.categoryMlmRules)
               ? mergedSettings.categoryMlmRules
               : [],
+            storefrontTheme: mergeStorefrontTheme(mergedSettings.storefrontTheme),
+            shopMegaMenu: mergeShopMegaMenuConfig(mergedSettings.shopMegaMenu),
           };
 
           setState({
@@ -2776,6 +2815,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
+  const saveStorefrontTheme = useCallback(
+    (theme: StorefrontThemeConfig) => {
+      const normalized = mergeStorefrontTheme(theme);
+      setState((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          storefrontTheme: normalized,
+        },
+      }));
+      showToast('Storefront appearance & card design saved');
+    },
+    [showToast]
+  );
+
+  const saveShopMegaMenu = useCallback(
+    (config: ShopMegaMenuConfig) => {
+      const normalized = mergeShopMegaMenuConfig(config);
+      setState((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          shopMegaMenu: normalized,
+        },
+      }));
+      showToast('Shop mega menu configuration saved');
+    },
+    [showToast]
+  );
+
   const savePage = useCallback(
     (page: CmsPage) => {
       setState((prev) => ({
@@ -2914,6 +2983,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatePayoutPreference,
         saveSlides,
         saveHomepageBlocks,
+        saveStorefrontTheme,
+        saveShopMegaMenu,
         savePage,
         submitContactMessage,
         markContactMessageStatus,

@@ -348,6 +348,55 @@ export type HomepageBlockType =
   | 'craft_story'
   | 'growth_program';
 
+export type StorefrontDisplayMode = 'grid' | 'carousel';
+export type StorefrontColumns = 3 | 4 | 5 | 6;
+export type StorefrontCardStyle = 'commerce_dual' | 'classic_minimal';
+export type StorefrontCardRadius = 'sharp' | 'rounded' | 'soft';
+export type StorefrontImageAspect = 'square' | 'landscape' | 'portrait';
+
+export interface StorefrontThemeConfig {
+  primaryColor: string;
+  cardSurfaceColor: string;
+  cardStyle: StorefrontCardStyle;
+  cardRadius: StorefrontCardRadius;
+  imageAspect: StorefrontImageAspect;
+  defaultDisplayMode: StorefrontDisplayMode;
+  defaultColumns: StorefrontColumns;
+  showStockBar: boolean;
+  showBuyNow: boolean;
+  showCategoryBadge: boolean;
+  showDescription: boolean;
+  buyNowLabel: string;
+  addToCartLabel: string;
+}
+
+export type MegaMenuColumns = 2 | 3 | 4;
+
+export interface MegaMenuPromoCard {
+  id: string;
+  title: string;
+  subtitle: string;
+  image: string;
+  href: string;
+  ctaLabel: string;
+  active: boolean;
+}
+
+export interface ShopMegaMenuConfig {
+  enabled: boolean;
+  heading: string;
+  viewAllLabel: string;
+  columns: MegaMenuColumns;
+  maxCategories: number;
+  showCategoryThumbnails: boolean;
+  showSubcategories: boolean;
+  showProductCounts: boolean;
+  showPromoCards: boolean;
+  categorySelectionMode: 'auto' | 'custom';
+  selectedCategoryIds: string[];
+  promoCards: MegaMenuPromoCard[];
+}
+
 export interface HomepageBlock {
   id: string;
   type: HomepageBlockType;
@@ -363,6 +412,14 @@ export interface HomepageBlock {
   flashEndsAt?: string;
   flashBadgeText?: string;
   flashProductIds?: string[];
+  // Per-section visual & layout customization
+  displayMode?: StorefrontDisplayMode;
+  columns?: StorefrontColumns;
+  accentColor?: string;
+  backgroundColor?: string;
+  cardStyle?: 'inherit' | StorefrontCardStyle;
+  showStockBar?: boolean;
+  showBuyNow?: boolean;
 }
 
 export interface CmsPage {
@@ -438,6 +495,10 @@ export interface StoreSettings {
   smtpFromEmail: string;
   emailOrderConfirmationTemplate: string;
   emailWireInstructionsTemplate: string;
+  // Storefront visual theme & product card design
+  storefrontTheme?: StorefrontThemeConfig;
+  // Shop navigation mega menu configuration
+  shopMegaMenu?: ShopMegaMenuConfig;
 }
 
 export interface AffiliateAttribution {

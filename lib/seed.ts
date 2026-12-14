@@ -1,5 +1,7 @@
 import { calculateOrderCommissions } from './commission-engine';
+import { DEFAULT_SHOP_MEGA_MENU } from './mega-menu';
 import { DEFAULT_CATEGORY } from './product-media';
+import { DEFAULT_STOREFRONT_THEME } from './storefront-theme';
 import type {
   AffiliateLink,
   Category,
@@ -58,6 +60,12 @@ export const SEED_SETTINGS: StoreSettings = {
     'Hello {customer_name},\n\nThank you for your order {order_number} ({order_total}). We are preparing your pieces from our Casablanca studio.',
   emailWireInstructionsTemplate:
     'Hello {customer_name},\n\nPlease complete your bank transfer for order {order_number} to Attijariwafa Bank IBAN MA64 0077 8000 0421 9000 1234 5678 and include your order number as reference.',
+  storefrontTheme: { ...DEFAULT_STOREFRONT_THEME },
+  shopMegaMenu: {
+    ...DEFAULT_SHOP_MEGA_MENU,
+    selectedCategoryIds: [...DEFAULT_SHOP_MEGA_MENU.selectedCategoryIds],
+    promoCards: DEFAULT_SHOP_MEGA_MENU.promoCards.map((c) => ({ ...c })),
+  },
 };
 
 export const SEED_MLM_LEVELS: MlmLevel[] = [
@@ -2826,11 +2834,15 @@ export const SEED_HOMEPAGE_BLOCKS: HomepageBlock[] = [
     subtitle: 'Limited-time markdowns across our most requested pieces while stock lasts.',
     active: true,
     order: 3,
-    itemCount: 4,
+    itemCount: 8,
     ctaLabel: 'View all offers',
     ctaHref: '/shop',
     flashBadgeText: 'Limited-Time Offers',
     flashEndsAt: '2026-12-31T23:59:59Z',
+    displayMode: 'carousel',
+    columns: 5,
+    accentColor: '#059669',
+    cardStyle: 'inherit',
   },
   {
     id: 'blk-cat-1',
@@ -2839,9 +2851,12 @@ export const SEED_HOMEPAGE_BLOCKS: HomepageBlock[] = [
     subtitle: 'Flagship releases and handcrafted architectural essentials.',
     active: true,
     order: 4,
-    itemCount: 3,
+    itemCount: 10,
     categoryId: 'cat-ecoblueher',
     ctaLabel: 'Explore Ecoblueher',
+    displayMode: 'grid',
+    columns: 5,
+    cardStyle: 'inherit',
   },
   {
     id: 'blk-cat-2',
@@ -2850,9 +2865,13 @@ export const SEED_HOMEPAGE_BLOCKS: HomepageBlock[] = [
     subtitle: 'Cold-pressed organic elixirs, floral hydrosols, and pure botanical care.',
     active: true,
     order: 5,
-    itemCount: 3,
+    itemCount: 8,
     categoryId: 'cat-natural-products',
     ctaLabel: 'Explore Natural & products',
+    displayMode: 'carousel',
+    columns: 5,
+    backgroundColor: '#f0fdf4',
+    cardStyle: 'inherit',
   },
   {
     id: 'blk-cat-3',
@@ -2861,9 +2880,12 @@ export const SEED_HOMEPAGE_BLOCKS: HomepageBlock[] = [
     subtitle: 'Small-batch eaux de parfum and smoked-glass home scents.',
     active: true,
     order: 6,
-    itemCount: 3,
+    itemCount: 5,
     categoryId: 'cat-perfume',
     ctaLabel: 'Explore Perfume',
+    displayMode: 'grid',
+    columns: 5,
+    cardStyle: 'inherit',
   },
   {
     id: 'blk-cat-4',
@@ -2872,9 +2894,12 @@ export const SEED_HOMEPAGE_BLOCKS: HomepageBlock[] = [
     subtitle: 'Wheel-thrown stoneware vessels, carafes, and modern dining pieces.',
     active: true,
     order: 7,
-    itemCount: 3,
+    itemCount: 5,
     categoryId: 'cat-kitchen',
     ctaLabel: 'Explore Kitchen',
+    displayMode: 'grid',
+    columns: 5,
+    cardStyle: 'inherit',
   },
 ];
 

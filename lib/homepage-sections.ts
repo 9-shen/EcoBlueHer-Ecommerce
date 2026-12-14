@@ -181,9 +181,12 @@ export function createCategoryShowcaseBlock(
       category?.description || 'Curated products selected from this storefront category.',
     active: true,
     order: maxOrder + 1,
-    itemCount: 4,
+    itemCount: 8,
     categoryId: category?.id ?? null,
     ctaLabel: category ? `View all ${category.name}` : 'Explore collection',
+    displayMode: 'grid',
+    columns: 5,
+    cardStyle: 'inherit',
   };
 }
 
