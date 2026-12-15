@@ -85,6 +85,14 @@ import {
   isDeclinedPayoutStatus,
   validatePayoutPreference,
 } from './payout-preferences';
+import {
+  applyProgramBalanceDelta,
+  calculateCustomerPayoutBalances,
+  deductCombinedWalletForOrder,
+  hydrateUserProgramBalances,
+  refundCombinedWalletForOrder,
+  validateProgramPayoutRequest,
+} from './payout-balances';
 import { mergeShopMegaMenuConfig } from './mega-menu';
 import { mergeStorefrontTheme } from './storefront-theme';
 import type {
@@ -682,6 +690,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             shopMegaMenu: mergeShopMegaMenuConfig(mergedSettings.shopMegaMenu),
           };
 
+          const seedUserById = new Map(defaults.users.map((u) => [u.id, u]));
+          mergedUsers = mergedUsers.map((u) =>
+            u.programBalances
+              ? u
+              : {
+                  ...u,
+                  programBalances: hydrateUserProgramBalances(u, seedUserById.get(u.id)),
+                }
+          );
+
           setState({
             ...defaults,
             ...parsed,
@@ -1080,6 +1098,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         sponsorId,
         affiliateStatus: state.settings.affiliateAutoApprove ? 'approved' : 'none',
         walletBalance: 0,
+        programBalances: { affiliate: 0, mlm: 0, cashback: 0 },
         createdAt: new Date().toISOString(),
         addresses: [],
       };
@@ -1510,6 +1529,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
+      const wholesaleWalletSpend =
+        buyerId && walletEval.walletApplied > 0 && currentUser
+          ? deductCombinedWalletForOrder({
+              user: currentUser,
+              amountToSpend: walletEval.walletApplied,
+            })
+          : null;
+
       const newOrder: Order = {
         id: orderId,
         number: orderNum,
@@ -1555,6 +1582,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         cashbackRateOrAmount: cashbackEval.eligible ? cashbackEval.rateOrAmount : undefined,
         customerOrderSequence: cashbackEval.orderSequence,
         walletAmountUsed: walletEval.walletApplied > 0 ? walletEval.walletApplied : undefined,
+        walletSourceBreakdown: wholesaleWalletSpend?.breakdown,
         createdAt: nowIso,
       };
 
@@ -1602,14 +1630,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               walletDebit: debitWalletNow ? walletEval.walletApplied : 0,
               cashbackCredit: creditCashbackNow ? cashbackEval.cashbackAmount : 0,
             });
+            let workingUser: User = u;
             if (debitWalletNow) {
+              const spendResult = deductCombinedWalletForOrder({
+                user: workingUser,
+                amountToSpend: walletEval.walletApplied,
+              });
+              workingUser = {
+                ...workingUser,
+                walletBalance: spendResult.nextWalletBalance,
+                programBalances: spendResult.nextProgramBalances,
+              };
               orderWalletTxs.push({
                 id: `wt-ord-${orderId}`,
                 userId: u.id,
                 type: 'debit',
                 amount: -walletEval.walletApplied,
                 description: walletEval.isFullWalletPayment
-                  ? `Wholesale order payment — ${orderNum} (Paid in full from wallet)`
+                  ? `Wholesale order payment — ${orderNum} (Paid in full from combined wallet)`
                   : `Wholesale wallet credit applied — ${orderNum}`,
                 referenceId: orderId,
                 balanceAfter: seq.balanceAfterDebit,
@@ -1617,6 +1655,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               });
             }
             if (creditCashbackNow) {
+              const cbDelta = applyProgramBalanceDelta(
+                workingUser,
+                'cashback',
+                cashbackEval.cashbackAmount
+              );
+              workingUser = {
+                ...workingUser,
+                walletBalance: cbDelta.walletBalance,
+                programBalances: cbDelta.programBalances,
+              };
               orderWalletTxs.unshift({
                 id: `wt-cb-${orderId}`,
                 userId: u.id,
@@ -1632,7 +1680,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 createdAt: nowIso,
               });
             }
-            return { ...u, walletBalance: seq.finalBalance };
+            return {
+              ...workingUser,
+              walletBalance: seq.finalBalance,
+            };
           });
         }
 
@@ -1817,6 +1868,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       }
 
+      const retailWalletSpend =
+        buyerId && walletEval.walletApplied > 0 && currentUser
+          ? deductCombinedWalletForOrder({
+              user: currentUser,
+              amountToSpend: walletEval.walletApplied,
+            })
+          : null;
+
       const newOrder: Order = {
         id: orderId,
         number: orderNum,
@@ -1861,6 +1920,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         cashbackRateOrAmount: cashbackEval.eligible ? cashbackEval.rateOrAmount : undefined,
         customerOrderSequence: cashbackEval.orderSequence,
         walletAmountUsed: walletEval.walletApplied > 0 ? walletEval.walletApplied : undefined,
+        walletSourceBreakdown: retailWalletSpend?.breakdown,
         createdAt: nowIso,
       };
 
@@ -1895,7 +1955,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return { ...p, stockQty: Math.max(0, p.stockQty - totalQty) };
         });
 
-        // Apply wallet debit (if used) and cashback credit (if eligible 2nd+ order) sequentially
+        // Apply wallet debit (combining all earnings) and cashback credit (if eligible 2nd+ order) sequentially
         let updatedUsers = prev.users;
         const orderWalletTxs: WalletTransaction[] = [];
         const creditCashbackNow =
@@ -1910,14 +1970,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               walletDebit: debitWalletNow ? walletEval.walletApplied : 0,
               cashbackCredit: creditCashbackNow ? cashbackEval.cashbackAmount : 0,
             });
+            let workingUser: User = u;
             if (debitWalletNow) {
+              const spendResult = deductCombinedWalletForOrder({
+                user: workingUser,
+                amountToSpend: walletEval.walletApplied,
+              });
+              workingUser = {
+                ...workingUser,
+                walletBalance: spendResult.nextWalletBalance,
+                programBalances: spendResult.nextProgramBalances,
+              };
               orderWalletTxs.push({
                 id: `wt-ord-${orderId}`,
                 userId: u.id,
                 type: 'debit',
                 amount: -walletEval.walletApplied,
                 description: walletEval.isFullWalletPayment
-                  ? `Order payment — ${orderNum} (Paid in full from wallet)`
+                  ? `Order payment — ${orderNum} (Paid in full from combined wallet)`
                   : `Wallet credit applied — Order ${orderNum}`,
                 referenceId: orderId,
                 balanceAfter: seq.balanceAfterDebit,
@@ -1925,6 +1995,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               });
             }
             if (creditCashbackNow) {
+              const cbDelta = applyProgramBalanceDelta(
+                workingUser,
+                'cashback',
+                cashbackEval.cashbackAmount
+              );
+              workingUser = {
+                ...workingUser,
+                walletBalance: cbDelta.walletBalance,
+                programBalances: cbDelta.programBalances,
+              };
               orderWalletTxs.unshift({
                 id: `wt-cb-${orderId}`,
                 userId: u.id,
@@ -1940,7 +2020,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 createdAt: nowIso,
               });
             }
-            return { ...u, walletBalance: seq.finalBalance };
+            return {
+              ...workingUser,
+              walletBalance: seq.finalBalance,
+            };
           });
         }
 
@@ -2094,7 +2177,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             if (comm.status === 'approved') {
               updatedUsers = updatedUsers.map((u) => {
                 if (u.id !== comm.beneficiaryId) return u;
-                const nextBal = roundMoney(Math.max(0, u.walletBalance - comm.amount));
+                const updatedBal = applyProgramBalanceDelta(u, comm.source, -comm.amount);
                 newWalletTxs.push({
                   id: `wt-rev-${Date.now()}-${comm.id}`,
                   userId: u.id,
@@ -2102,10 +2185,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   amount: -comm.amount,
                   description: `Commission reversed for ${status} order ${order.number}`,
                   referenceId: orderId,
-                  balanceAfter: nextBal,
+                  balanceAfter: updatedBal.walletBalance,
                   createdAt: nowIso,
                 });
-                return { ...u, walletBalance: nextBal };
+                return {
+                  ...u,
+                  walletBalance: updatedBal.walletBalance,
+                  programBalances: updatedBal.programBalances,
+                };
               });
             }
           }
@@ -2116,7 +2203,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               const cbAmount = order.cashbackAmount!;
               updatedUsers = updatedUsers.map((u) => {
                 if (u.id !== order.userId) return u;
-                const nextBal = roundMoney(Math.max(0, u.walletBalance - cbAmount));
+                const updatedBal = applyProgramBalanceDelta(u, 'cashback', -cbAmount);
                 newWalletTxs.push({
                   id: `wt-cb-rev-${Date.now()}-${orderId}`,
                   userId: u.id,
@@ -2124,10 +2211,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   amount: -cbAmount,
                   description: `Cashback reversed for ${status} order ${order.number}`,
                   referenceId: orderId,
-                  balanceAfter: nextBal,
+                  balanceAfter: updatedBal.walletBalance,
                   createdAt: nowIso,
                 });
-                return { ...u, walletBalance: nextBal };
+                return {
+                  ...u,
+                  walletBalance: updatedBal.walletBalance,
+                  programBalances: updatedBal.programBalances,
+                };
               });
             }
             nextCashbackStatus = 'reversed';
@@ -2138,7 +2229,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const refundAmount = order.walletAmountUsed!;
             updatedUsers = updatedUsers.map((u) => {
               if (u.id !== order.userId) return u;
-              const nextBal = roundMoney(u.walletBalance + refundAmount);
+              const refunded = refundCombinedWalletForOrder({
+                user: u,
+                refundAmount,
+                breakdown: order.walletSourceBreakdown,
+              });
               newWalletTxs.push({
                 id: `wt-wlt-ref-${Date.now()}-${orderId}`,
                 userId: u.id,
@@ -2146,10 +2241,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 amount: refundAmount,
                 description: `Wallet refund — ${status} order ${order.number}`,
                 referenceId: orderId,
-                balanceAfter: nextBal,
+                balanceAfter: refunded.nextWalletBalance,
                 createdAt: nowIso,
               });
-              return { ...u, walletBalance: nextBal };
+              return {
+                ...u,
+                walletBalance: refunded.nextWalletBalance,
+                programBalances: refunded.nextProgramBalances,
+              };
             });
             nextWalletRefunded = true;
           }
@@ -2164,7 +2263,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             const cbAmount = order.cashbackAmount!;
             updatedUsers = updatedUsers.map((u) => {
               if (u.id !== order.userId) return u;
-              const nextBal = roundMoney(u.walletBalance + cbAmount);
+              const updatedBal = applyProgramBalanceDelta(u, 'cashback', cbAmount);
               newWalletTxs.push({
                 id: `wt-cb-app-${Date.now()}-${orderId}`,
                 userId: u.id,
@@ -2172,10 +2271,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 amount: cbAmount,
                 description: `Cashback reward credited — Order ${order.number} (Order #${order.customerOrderSequence ?? 2})`,
                 referenceId: orderId,
-                balanceAfter: nextBal,
+                balanceAfter: updatedBal.walletBalance,
                 createdAt: nowIso,
               });
-              return { ...u, walletBalance: nextBal };
+              return {
+                ...u,
+                walletBalance: updatedBal.walletBalance,
+                programBalances: updatedBal.programBalances,
+              };
             });
             nextCashbackStatus = 'credited';
           }
@@ -2193,7 +2296,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             for (const comm of pendingForOrder) {
               updatedUsers = updatedUsers.map((u) => {
                 if (u.id !== comm.beneficiaryId) return u;
-                const nextBal = roundMoney(u.walletBalance + comm.amount);
+                const updatedBal = applyProgramBalanceDelta(u, comm.source, comm.amount);
                 newWalletTxs.push({
                   id: `wt-app-${Date.now()}-${comm.id}`,
                   userId: u.id,
@@ -2201,10 +2304,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   amount: comm.amount,
                   description: `${comm.source === 'affiliate' ? 'Affiliate' : `Referral Tier ${comm.level}`} commission approved (${order.number})`,
                   referenceId: orderId,
-                  balanceAfter: nextBal,
+                  balanceAfter: updatedBal.walletBalance,
                   createdAt: nowIso,
                 });
-                return { ...u, walletBalance: nextBal };
+                return {
+                  ...u,
+                  walletBalance: updatedBal.walletBalance,
+                  programBalances: updatedBal.programBalances,
+                };
               });
             }
           }
@@ -2679,7 +2786,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [showToast]
   );
 
-  // Payout Actions
+  // Payout Actions (each program calculates & withdraws strictly from its own independent balance)
   const requestPayout = useCallback(
     (params: {
       amount: number;
@@ -2688,20 +2795,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       source?: PayoutSource;
     }) => {
       if (!currentUser) return { ok: false, error: 'Please sign in first.' };
-      if (params.amount < state.settings.affiliateMinPayout) {
-        return {
-          ok: false,
-          error: `Minimum payout threshold is ${state.settings.affiliateMinPayout} MAD.`,
-        };
-      }
-      if (params.amount > currentUser.walletBalance) {
-        return { ok: false, error: 'Requested amount exceeds available wallet balance.' };
-      }
-      if (!params.accountDetails.trim()) {
-        return { ok: false, error: 'Please provide payout destination details.' };
-      }
 
       const source: PayoutSource = params.source ?? 'affiliate';
+      const balances = calculateCustomerPayoutBalances({
+        user: currentUser,
+        orders: state.orders,
+        commissions: state.commissions,
+        payoutRequests: state.payoutRequests,
+        settings: state.settings,
+      });
+
+      const validation = validateProgramPayoutRequest({
+        source,
+        amount: params.amount,
+        accountDetails: params.accountDetails,
+        balances,
+      });
+
+      if (!validation.ok) {
+        return { ok: false, error: validation.error };
+      }
+
+      const payoutAmount = validation.normalizedAmount;
       const sourceLabel =
         source === 'mlm'
           ? 'Referral payout'
@@ -2714,29 +2829,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         userId: currentUser.id,
         userName: currentUser.name,
         source,
-        amount: roundMoney(params.amount),
+        amount: payoutAmount,
         method: params.method,
         accountDetails: params.accountDetails.trim(),
         status: 'pending',
         createdAt: nowIso,
       };
 
-      const nextBalance = roundMoney(currentUser.walletBalance - params.amount);
+      const nextUserBal = applyProgramBalanceDelta(currentUser, source, -payoutAmount);
       const tx: WalletTransaction = {
         id: `wt-pay-${Date.now()}`,
         userId: currentUser.id,
         type: 'payout',
-        amount: -roundMoney(params.amount),
+        amount: -payoutAmount,
         description: `${sourceLabel} requested via ${formatPayoutMethodLabel(params.method)}`,
         referenceId: newReq.id,
-        balanceAfter: nextBalance,
+        balanceAfter: nextUserBal.walletBalance,
         createdAt: nowIso,
       };
 
       setState((prev) => ({
         ...prev,
         users: prev.users.map((u) =>
-          u.id === currentUser.id ? { ...u, walletBalance: nextBalance } : u
+          u.id === currentUser.id
+            ? {
+                ...u,
+                walletBalance: nextUserBal.walletBalance,
+                programBalances: nextUserBal.programBalances,
+              }
+            : u
         ),
         payoutRequests: [newReq, ...prev.payoutRequests],
         walletTransactions: [tx, ...prev.walletTransactions],
@@ -2745,7 +2866,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast(`${sourceLabel} request submitted`);
       return { ok: true };
     },
-    [currentUser, state.settings.affiliateMinPayout, showToast]
+    [
+      currentUser,
+      state.orders,
+      state.commissions,
+      state.payoutRequests,
+      state.settings,
+      showToast,
+    ]
   );
 
   const updatePayoutStatus = useCallback(

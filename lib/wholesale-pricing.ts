@@ -29,14 +29,27 @@ export function calculateAffiliatePayoutPreview(params: {
   mode: 'default' | CommissionValueType;
   value: number | null;
   storeDefaultRate: number;
+  storeDefaultType?: CommissionValueType;
 }): AffiliatePayoutPreview {
   const safeBase = Number.isFinite(params.basePrice) && params.basePrice > 0 ? params.basePrice : 0;
   const safeDefaultRate =
     Number.isFinite(params.storeDefaultRate) && params.storeDefaultRate >= 0
       ? params.storeDefaultRate
       : 0;
+  const storeDefaultType: CommissionValueType =
+    params.storeDefaultType === 'fixed' ? 'fixed' : 'percentage';
 
   if (params.mode === 'default') {
+    if (storeDefaultType === 'fixed') {
+      const payoutPerUnit = roundMoney(safeDefaultRate);
+      const effectivePercent = safeBase > 0 ? roundMoney((payoutPerUnit / safeBase) * 100) : 0;
+      return {
+        mode: 'default',
+        payoutPerUnit,
+        effectivePercent,
+        label: `Store default (${payoutPerUnit} MAD / unit)`,
+      };
+    }
     const payoutPerUnit = roundMoney((safeBase * safeDefaultRate) / 100);
     return {
       mode: 'default',

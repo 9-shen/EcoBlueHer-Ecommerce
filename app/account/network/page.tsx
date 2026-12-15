@@ -96,6 +96,7 @@ export default function AccountNetworkPage() {
         tree={tree}
         currency={currency}
         title="Referral Program Directory"
+        allUsers={state.users}
       />
     </div>
   );

@@ -122,6 +122,17 @@ test('calculateAffiliatePayoutPreview computes store default, percentage, and fi
   });
   assert.equal(fixed.payoutPerUnit, 75);
   assert.equal(fixed.effectivePercent, 15);
+
+  const defFixed = calculateAffiliatePayoutPreview({
+    basePrice: 500,
+    mode: 'default',
+    value: null,
+    storeDefaultRate: 40,
+    storeDefaultType: 'fixed',
+  });
+  assert.equal(defFixed.payoutPerUnit, 40);
+  assert.equal(defFixed.effectivePercent, 8);
+  assert.equal(defFixed.label, 'Store default (40 MAD / unit)');
 });
 
 test('getWholesaleUnitPrice and getWholesalePriceSummary resolve simple and variable wholesale tiers', () => {

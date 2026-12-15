@@ -89,6 +89,7 @@ export function DevSpaceView() {
       orderNotes,
       affiliateLinks: state.affiliateLinks.length,
       mlmLevels: state.mlmLevels.length,
+      categoryMlmRules: state.settings.categoryMlmRules?.length ?? 0,
       commissions: state.commissions.length,
       walletTransactions: state.walletTransactions.length,
       payoutRequests: state.payoutRequests.length,
@@ -940,9 +941,11 @@ export function DevSpaceView() {
                 </h2>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
                   ecoblueher is built on Next.js App Router with TypeScript and a decoupled
-                  pure-domain architecture. All business calculations (order totals, variable SKU
-                  availability, 4-policy affiliate/referral commissions, 2nd+ order cashback, wallet
-                  ledger math, wholesale minimums, and analytics) live in testable{' '}
+                  pure-domain architecture. All business calculations (retail &amp; wholesale
+                  totals, post-placement admin order editing, server-side shop pagination, variable
+                  SKU swatches, CMS product card themes &amp; Shop mega menu, % or fixed Affiliate
+                  commissions, category-based Referral Program tiers, isolated per-program payouts,
+                  combined Shop with Wallet waterfall, and 2nd+ order cashback) live in testable{' '}
                   <code className="font-mono text-xs px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800">
                     lib/*.ts
                   </code>{' '}
@@ -960,22 +963,22 @@ export function DevSpaceView() {
                 {
                   step: 'Layer 1',
                   title: 'UI Surfaces',
-                  desc: 'Public Storefront, Customer Portal (/account/*), and RBAC Admin Back Office (/admin/*).',
+                  desc: 'Responsive Storefront (Mega Menu + CMS Theme), Customer Portal (/account/*), and RBAC Admin Back Office (/admin/*).',
                 },
                 {
                   step: 'Layer 2',
                   title: 'State & Hybrid APIs',
-                  desc: 'AppProvider context + SSR pages + /api/* query & live exchange-rate endpoints.',
+                  desc: 'AppProvider context + SSR pages + /api/shop/products, /api/admin/* & live exchange-rate endpoints.',
                 },
                 {
                   step: 'Layer 3',
                   title: 'Pure Domain Engines',
-                  desc: '16 deterministic TypeScript modules with 116 node:test unit tests.',
+                  desc: `${CORE_LIB_MODULES.length} decoupled TypeScript modules (${CORE_LIB_MODULES.filter((m) => m.hasUnitTests).length} unit-tested via node:test).`,
                 },
                 {
                   step: 'Layer 4',
                   title: 'Persistence & Schema',
-                  desc: 'Versioned localStorage store ready to map 1:1 to PostgreSQL / Prisma via DDL export.',
+                  desc: `${SCHEMA_TABLES.length} normalized tables & ${SCHEMA_ENUMS.length} enums ready to map 1:1 to PostgreSQL / Prisma via DDL export.`,
                 },
               ].map((layer, idx) => (
                 <div

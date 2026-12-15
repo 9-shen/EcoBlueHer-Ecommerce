@@ -5,7 +5,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Save, UserPlus } from 'lucide-react';
 import { wouldCreateSponsorCycle } from '@/lib/admin-customer';
-import { formatMoney } from '@/lib/commission-engine';
+import {
+  formatAffiliateCommissionLabel,
+  formatMoney,
+  getAffiliateDefaultCommissionType,
+} from '@/lib/commission-engine';
 import { useApp } from '@/lib/store';
 import type { AffiliateStatus, User, UserRole } from '@/lib/types';
 
@@ -488,7 +492,11 @@ export function AdminCustomerForm({ existingUser }: { existingUser?: User }) {
                 step="0.5"
                 value={affiliateOverride}
                 onChange={(e) => setAffiliateOverride(e.target.value)}
-                placeholder={`Global default (${state.settings.affiliateDefaultRate}%)`}
+                placeholder={`Global default (${formatAffiliateCommissionLabel(
+                  state.settings.affiliateDefaultRate,
+                  getAffiliateDefaultCommissionType(state.settings),
+                  currency
+                )})`}
                 className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
               />
             </div>

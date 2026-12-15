@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { MlmTreeVisualizer } from '@/components/MlmTreeVisualizer';
 import { SearchableCombobox } from '@/components/ui/SearchableCombobox';
+import { TablePagination } from '@/components/ui/TablePagination';
 import {
   buildMlmTree,
   DEFAULT_MLM_SCOPE_ID,
@@ -24,6 +25,7 @@ import {
   upsertCategoryMlmRule,
   WHOLESALE_MLM_SCOPE_ID,
 } from '@/lib/commission-engine';
+import { paginateSlice } from '@/lib/customer-table-query';
 import type { ComboboxOption } from '@/lib/searchable-combobox';
 import { useApp } from '@/lib/store';
 import type {
@@ -61,6 +63,8 @@ export default function AdminReferralNetworkPage() {
   const [minOrder, setMinOrder] = useState<string>(String(state.settings.mlmMinOrderAmount));
   const [policy, setPolicy] = useState<CommissionProgramPolicy>(state.settings.programPolicy);
   const [selectedRootId, setSelectedRootId] = useState('u-admin');
+  const [rulesPage, setRulesPage] = useState(1);
+  const [rulesPageSize, setRulesPageSize] = useState(5);
 
   // Product Purchase Commission Simulator state
   const publishedProducts = useMemo(
@@ -79,6 +83,11 @@ export default function AdminReferralNetworkPage() {
   const ruleByScopeId = useMemo(
     () => new Map(savedCategoryRules.map((r) => [r.categoryId, r])),
     [savedCategoryRules]
+  );
+
+  const paginatedCategoryRules = useMemo(
+    () => paginateSlice(savedCategoryRules, rulesPage, rulesPageSize),
+    [savedCategoryRules, rulesPage, rulesPageSize]
   );
 
   const categoryById = useMemo(
@@ -867,79 +876,92 @@ export default function AdminReferralNetworkPage() {
             commission structure.
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 border-b border-slate-200 dark:border-slate-800">
-                <tr>
-                  <th className="py-2.5 px-6 font-medium">Category / Scope</th>
-                  <th className="py-2.5 px-4 font-medium">Status</th>
-                  <th className="py-2.5 px-4 font-medium">Active Tiers</th>
-                  <th className="py-2.5 px-4 font-medium text-right">Min Purchase</th>
-                  <th className="py-2.5 px-6 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {savedCategoryRules.map((rule) => {
-                  const activeTiers = rule.levels.filter((l) => l.active);
-                  const isEditing = selectedScopeId === rule.categoryId;
-                  return (
-                    <tr
-                      key={rule.categoryId}
-                      data-testid={`category-rule-row-${rule.categoryId}`}
-                      className={isEditing ? 'bg-teal-50/40 dark:bg-teal-950/20' : ''}
-                    >
-                      <td className="py-3 px-6 font-semibold text-slate-900 dark:text-slate-100">
-                        {getScopeDisplayName(rule.categoryId)}
-                      </td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium border ${
-                            rule.enabled
-                              ? 'bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800'
-                              : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
-                          }`}
-                        >
-                          {rule.enabled ? 'Enabled' : 'Disabled'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
-                        {activeTiers.length > 0
-                          ? activeTiers
-                              .map((l) =>
-                                l.type === 'percentage'
-                                  ? `T${l.level}: ${l.value}%`
-                                  : `T${l.level}: ${l.value} MAD/u`
-                              )
-                              .join(' · ')
-                          : 'No active tiers'}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                        {formatMoney(rule.minOrderAmount, currency)}
-                      </td>
-                      <td className="py-3 px-6 text-right">
-                        <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => loadScopeIntoEditor(rule.categoryId)}
-                            className="px-2.5 py-1 text-xs font-medium text-teal-800 dark:text-teal-400 border border-teal-200 dark:border-teal-800 hover:bg-teal-50 dark:hover:bg-teal-950/40 rounded cursor-pointer"
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 border-b border-slate-200 dark:border-slate-800">
+                  <tr>
+                    <th className="py-2.5 px-6 font-medium">Category / Scope</th>
+                    <th className="py-2.5 px-4 font-medium">Status</th>
+                    <th className="py-2.5 px-4 font-medium">Active Tiers</th>
+                    <th className="py-2.5 px-4 font-medium text-right">Min Purchase</th>
+                    <th className="py-2.5 px-6 font-medium text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {paginatedCategoryRules.items.map((rule) => {
+                    const activeTiers = rule.levels.filter((l) => l.active);
+                    const isEditing = selectedScopeId === rule.categoryId;
+                    return (
+                      <tr
+                        key={rule.categoryId}
+                        data-testid={`category-rule-row-${rule.categoryId}`}
+                        className={isEditing ? 'bg-teal-50/40 dark:bg-teal-950/20' : ''}
+                      >
+                        <td className="py-3 px-6 font-semibold text-slate-900 dark:text-slate-100">
+                          {getScopeDisplayName(rule.categoryId)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded text-[11px] font-medium border ${
+                              rule.enabled
+                                ? 'bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/40 dark:text-teal-300 dark:border-teal-800'
+                                : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+                            }`}
                           >
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleResetCategoryRule(rule.categoryId)}
-                            className="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-red-400 hover:text-red-700 rounded cursor-pointer"
-                          >
-                            Reset
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                            {rule.enabled ? 'Enabled' : 'Disabled'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-700 dark:text-slate-300">
+                          {activeTiers.length > 0
+                            ? activeTiers
+                                .map((l) =>
+                                  l.type === 'percentage'
+                                    ? `T${l.level}: ${l.value}%`
+                                    : `T${l.level}: ${l.value} MAD/u`
+                                )
+                                .join(' · ')
+                            : 'No active tiers'}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                          {formatMoney(rule.minOrderAmount, currency)}
+                        </td>
+                        <td className="py-3 px-6 text-right">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => loadScopeIntoEditor(rule.categoryId)}
+                              className="px-2.5 py-1 text-xs font-medium text-teal-800 dark:text-teal-400 border border-teal-200 dark:border-teal-800 hover:bg-teal-50 dark:hover:bg-teal-950/40 rounded cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleResetCategoryRule(rule.categoryId)}
+                              className="px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-red-400 hover:text-red-700 rounded cursor-pointer"
+                            >
+                              Reset
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <TablePagination
+              meta={paginatedCategoryRules}
+              onPageChange={setRulesPage}
+              onPageSizeChange={(size) => {
+                setRulesPageSize(size);
+                setRulesPage(1);
+              }}
+              pageSizeOptions={[5, 10, 20, 50]}
+              testId="category-rules-pagination"
+            />
+          </>
         )}
       </section>
 
@@ -971,7 +993,11 @@ export default function AdminReferralNetworkPage() {
           </div>
         </div>
 
-        <MlmTreeVisualizer tree={fullTree} currency={currency} />
+        <MlmTreeVisualizer
+          tree={fullTree}
+          currency={currency}
+          allUsers={state.users}
+        />
       </div>
     </div>
   );

@@ -2,9 +2,10 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { RotateCcw, Search, ShoppingBag } from 'lucide-react';
+import { RotateCcw, Search } from 'lucide-react';
 import { EarningsProgramStatsGrid } from '@/components/account/EarningsProgramStatsGrid';
 import { PayoutPreferenceCard } from '@/components/account/PayoutPreferenceCard';
+import { ShopWithWalletBanner } from '@/components/account/ShopWithWalletBanner';
 import { TablePagination } from '@/components/ui/TablePagination';
 import {
   queryAccountCommissions,
@@ -14,6 +15,10 @@ import {
 import { formatCashbackRuleLabel } from '@/lib/cashback';
 import { formatMoney } from '@/lib/commission-engine';
 import { getCustomerEarningsStats } from '@/lib/customer-earnings-stats';
+import {
+  calculateCustomerPayoutBalances,
+  getProgramMinPayout,
+} from '@/lib/payout-balances';
 import {
   formatPayoutMethodLabel,
   formatPayoutPreferenceSummary,
@@ -25,10 +30,12 @@ import { useApp } from '@/lib/store';
 import type { PayoutMethod, PayoutPreference, PayoutSource } from '@/lib/types';
 
 export default function AccountEarningsPage() {
-  const { state, currentUser, currency, requestPayout } = useApp();
+  const { state, currentUser, cart, currency, requestPayout } = useApp();
   const initialPref = formatPayoutPreferenceSummary(currentUser?.payoutPreference);
   const [source, setSource] = useState<PayoutSource>('affiliate');
-  const [amount, setAmount] = useState(String(state.settings.affiliateMinPayout));
+  const [amount, setAmount] = useState(
+    String(getProgramMinPayout('affiliate', state.settings))
+  );
   const [method, setMethod] = useState<PayoutMethod>(initialPref.prefillMethod);
   const [accountDetails, setAccountDetails] = useState(initialPref.prefillDetails);
   const [error, setError] = useState('');
@@ -102,7 +109,18 @@ export default function AccountEarningsPage() {
     [myTxs, walletSearch, walletType, walletPage, walletPageSize]
   );
 
-  if (!currentUser) return null;
+  const payoutBalances = useMemo(() => {
+    if (!currentUser) return null;
+    return calculateCustomerPayoutBalances({
+      user: currentUser,
+      orders: state.orders,
+      commissions: state.commissions,
+      payoutRequests: state.payoutRequests,
+      settings: state.settings,
+    });
+  }, [currentUser, state.orders, state.commissions, state.payoutRequests, state.settings]);
+
+  if (!currentUser || !payoutBalances) return null;
 
   const earningsStats = getCustomerEarningsStats({
     user: currentUser,
@@ -115,12 +133,26 @@ export default function AccountEarningsPage() {
     settings: state.settings,
   });
   const cashbackStats = earningsStats.cashback;
+  const selectedProgram = payoutBalances.bySource[source];
+  const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const hasPayoutFilters =
     payoutSearch.trim() !== '' || payoutSourceFilter !== 'all' || payoutStatus !== 'all';
   const hasCommFilters =
     commSearch.trim() !== '' || commSourceFilter !== 'all' || commStatus !== 'all';
   const hasWalletFilters = walletSearch.trim() !== '' || walletType !== 'all';
+
+  const handleSelectProgram = (nextSource: PayoutSource, scrollToForm = false) => {
+    setSource(nextSource);
+    setError('');
+    const nextProgram = payoutBalances.bySource[nextSource];
+    setAmount(String(nextProgram.minPayout));
+    if (scrollToForm && typeof document !== 'undefined') {
+      document
+        .getElementById('payout-request-card')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
 
   const handlePreferenceSaved = (savedPref: PayoutPreference) => {
     const nextSummary = formatPayoutPreferenceSummary(savedPref);
@@ -139,14 +171,16 @@ export default function AccountEarningsPage() {
     }
   };
 
+  const programTabs: PayoutSource[] = ['affiliate', 'mlm', 'cashback'];
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-medium text-slate-900">Earnings & Wallet</h1>
+          <h1 className="font-display text-2xl font-medium text-slate-900">Earnings &amp; Wallet</h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            Track Cashback, Referral, and Affiliate stats alongside your wallet balance and payout
-            history.
+            Affiliate, Referral, and Cashback balances are calculated and withdrawn independently,
+            or pooled together when you shop with your wallet.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -171,11 +205,21 @@ export default function AccountEarningsPage() {
         </div>
       </div>
 
-      {/* Cashback, Referral & Affiliate Stats */}
+      {/* Combined Shop with Wallet Banner */}
+      <ShopWithWalletBanner
+        balances={payoutBalances}
+        currency={currency}
+        cartItemCount={cartItemCount}
+      />
+
+      {/* Independent Program Balances: Affiliate, Referral & Cashback */}
       <EarningsProgramStatsGrid
         stats={earningsStats}
         currency={currency}
         cashbackSettings={state.settings}
+        payoutBalances={payoutBalances}
+        activeWithdrawSource={source}
+        onSelectProgramWithdraw={(nextSource) => handleSelectProgram(nextSource, true)}
       />
 
       {/* Preferred Payout Method */}
@@ -186,79 +230,100 @@ export default function AccountEarningsPage() {
         onSaved={handlePreferenceSaved}
       />
 
-      {/* Payout Request Card */}
+      {/* Isolated Per-Program Payout Request Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
-          <div className="flex items-start justify-between gap-3">
+        <div
+          id="payout-request-card"
+          className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6"
+        >
+          <div
+            role="tablist"
+            aria-label="Select payout program"
+            className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg"
+          >
+            {programTabs.map((tabSource) => {
+              const prog = payoutBalances.bySource[tabSource];
+              const active = source === tabSource;
+              return (
+                <button
+                  key={tabSource}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  data-testid={`payout-program-tab-${tabSource}`}
+                  onClick={() => handleSelectProgram(tabSource)}
+                  className={`px-2 py-2 rounded-md text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-xs ring-1 ring-slate-200'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <span className="block text-[11px] font-semibold truncate">{prog.shortLabel}</span>
+                  <span
+                    className={`block mt-0.5 font-mono tabular-nums text-[11px] truncate ${
+                      active ? 'text-teal-800 font-semibold' : 'text-slate-500'
+                    }`}
+                  >
+                    {formatMoney(prog.availableToWithdraw, currency)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-4 flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs text-slate-500">Withdrawable Wallet Balance</p>
+              <p className="text-xs text-slate-500">
+                Available {selectedProgram.shortLabel} Balance
+              </p>
               <p
-                data-testid="earnings-wallet-balance"
+                data-testid="earnings-program-available-balance"
                 className="mt-1 font-mono tabular-nums text-3xl font-semibold text-slate-900 whitespace-nowrap"
               >
-                {formatMoney(currentUser.walletBalance, currency)}
+                {formatMoney(selectedProgram.availableToWithdraw, currency)}
               </p>
             </div>
-            {currentUser.walletBalance > 0 && (
-              <Link
-                href="/shop"
-                data-testid="earnings-shop-with-wallet"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-teal-800 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-md whitespace-nowrap transition-colors"
+            <div className="text-right">
+              <p className="text-[11px] text-slate-500">Shop Wallet (All)</p>
+              <p
+                data-testid="earnings-wallet-balance"
+                className="mt-0.5 font-mono tabular-nums text-xs font-semibold text-teal-800 whitespace-nowrap"
               >
-                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                Shop with Wallet
-              </Link>
-            )}
+                {formatMoney(payoutBalances.combinedShopWallet, currency)}
+              </p>
+            </div>
           </div>
+
           <p className="mt-1 text-xs text-slate-500">
-            Minimum payout threshold: {formatMoney(state.settings.affiliateMinPayout, currency)} ·
-            Hold period: {state.settings.affiliateHoldDays} days · Usable at checkout
+            Min {selectedProgram.shortLabel} payout:{' '}
+            {formatMoney(selectedProgram.minPayout, currency)} · Calculated &amp; withdrawn
+            independently
           </p>
-          {(state.settings.cashbackEnabled ||
-            cashbackStats.creditedTotal > 0 ||
-            cashbackStats.pendingTotal > 0) && (
-            <div
-              data-testid="earnings-cashback-summary"
-              className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between gap-3 text-xs"
-            >
-              <span className="text-slate-600 min-w-0">
-                Loyalty Cashback Earned
-                {state.settings.cashbackEnabled
-                  ? ` (${formatCashbackRuleLabel(state.settings, currency)} from 2nd order)`
-                  : ''}
-              </span>
-              <span className="font-mono tabular-nums font-semibold text-teal-800 whitespace-nowrap shrink-0">
-                {formatMoney(cashbackStats.creditedTotal, currency)}
-              </span>
-            </div>
-          )}
 
-          <form onSubmit={handlePayoutSubmit} className="mt-5 space-y-3.5">
+          <form onSubmit={handlePayoutSubmit} noValidate className="mt-5 space-y-3.5">
             <div>
-              <label htmlFor="payout-source" className="block text-xs font-medium text-slate-700 mb-1">
-                Payout Program
-              </label>
-              <select
-                id="payout-source"
-                value={source}
-                onChange={(e) => setSource(e.target.value as PayoutSource)}
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-md bg-white"
-              >
-                <option value="affiliate">Affiliate Payout</option>
-                <option value="mlm">Referral Payout</option>
-                <option value="cashback">Cashback Payout</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="payout-amount" className="block text-xs font-medium text-slate-700 mb-1">
-                Withdrawal Amount (MAD)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="payout-amount" className="block text-xs font-medium text-slate-700">
+                  {selectedProgram.shortLabel} Withdrawal Amount (MAD)
+                </label>
+                {selectedProgram.availableToWithdraw > 0 && (
+                  <button
+                    type="button"
+                    data-testid="earnings-payout-max-btn"
+                    onClick={() => {
+                      setAmount(String(selectedProgram.availableToWithdraw));
+                      setError('');
+                    }}
+                    className="text-[11px] font-semibold text-teal-800 hover:underline cursor-pointer"
+                  >
+                    Max ({formatMoney(selectedProgram.availableToWithdraw, currency)})
+                  </button>
+                )}
+              </div>
               <input
                 id="payout-amount"
                 type="number"
-                min={state.settings.affiliateMinPayout}
-                step="10"
+                step="any"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -320,9 +385,10 @@ export default function AccountEarningsPage() {
 
             <button
               type="submit"
+              data-testid="earnings-payout-submit-btn"
               className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-teal-800 hover:bg-teal-900 rounded-md cursor-pointer"
             >
-              Request Payout
+              Request {selectedProgram.shortLabel} Payout
             </button>
           </form>
         </div>

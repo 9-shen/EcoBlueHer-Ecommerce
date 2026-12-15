@@ -4,9 +4,14 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { RotateCcw, Search } from 'lucide-react';
 import { PayoutPreferenceCard } from '@/components/account/PayoutPreferenceCard';
+import { ShopWithWalletBanner } from '@/components/account/ShopWithWalletBanner';
 import { TablePagination } from '@/components/ui/TablePagination';
 import { queryAccountCommissions, queryAccountPayouts } from '@/lib/account-table-query';
 import { calculateProgramPayoutSummary, formatMoney } from '@/lib/commission-engine';
+import {
+  calculateCustomerPayoutBalances,
+  getProgramMinPayout,
+} from '@/lib/payout-balances';
 import {
   formatPayoutMethodLabel,
   formatPayoutPreferenceSummary,
@@ -17,9 +22,11 @@ import { useApp } from '@/lib/store';
 import type { PayoutMethod, PayoutPreference } from '@/lib/types';
 
 export default function AccountAffiliatePayoutsPage() {
-  const { state, currentUser, currency, requestPayout } = useApp();
+  const { state, currentUser, cart, currency, requestPayout } = useApp();
   const initialPref = formatPayoutPreferenceSummary(currentUser?.payoutPreference);
-  const [amount, setAmount] = useState(String(state.settings.affiliateMinPayout));
+  const [amount, setAmount] = useState(
+    String(getProgramMinPayout('affiliate', state.settings))
+  );
   const [method, setMethod] = useState<PayoutMethod>(initialPref.prefillMethod);
   const [accountDetails, setAccountDetails] = useState(initialPref.prefillDetails);
   const [error, setError] = useState('');
@@ -93,7 +100,21 @@ export default function AccountAffiliatePayoutsPage() {
     [myAffiliateCommissions, commSearch, commStatus, commRateType, commPage, commPageSize]
   );
 
-  if (!currentUser) return null;
+  const payoutBalances = useMemo(() => {
+    if (!currentUser) return null;
+    return calculateCustomerPayoutBalances({
+      user: currentUser,
+      orders: state.orders,
+      commissions: state.commissions,
+      payoutRequests: state.payoutRequests,
+      settings: state.settings,
+    });
+  }, [currentUser, state.orders, state.commissions, state.payoutRequests, state.settings]);
+
+  if (!currentUser || !payoutBalances) return null;
+
+  const program = payoutBalances.affiliate;
+  const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const hasPayoutFilters =
     payoutSearch.trim() !== '' || payoutStatus !== 'all' || payoutMethodFilter !== 'all';
@@ -178,25 +199,42 @@ export default function AccountAffiliatePayoutsPage() {
       {/* Request Form + History */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
-          <p className="text-xs text-slate-500">Withdrawable Wallet Balance</p>
-          <p className="mt-1 font-mono tabular-nums text-3xl font-semibold text-slate-900">
-            {formatMoney(currentUser.walletBalance, currency)}
+          <p className="text-xs text-slate-500">Available Affiliate Balance</p>
+          <p
+            data-testid="affiliate-payout-available-balance"
+            className="mt-1 font-mono tabular-nums text-3xl font-semibold text-slate-900 whitespace-nowrap"
+          >
+            {formatMoney(program.availableToWithdraw, currency)}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Min threshold: {formatMoney(state.settings.affiliateMinPayout, currency)} · Hold:{' '}
-            {state.settings.affiliateHoldDays} days
+            Min Affiliate payout: {formatMoney(program.minPayout, currency)} · Hold:{' '}
+            {state.settings.affiliateHoldDays} days · Withdrawn independently
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+          <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-3.5">
             <div>
-              <label htmlFor="aff-payout-amount" className="block text-xs font-medium text-slate-700 mb-1">
-                Affiliate Payout Amount (MAD)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="aff-payout-amount" className="block text-xs font-medium text-slate-700">
+                  Affiliate Payout Amount (MAD)
+                </label>
+                {program.availableToWithdraw > 0 && (
+                  <button
+                    type="button"
+                    data-testid="affiliate-payout-max-btn"
+                    onClick={() => {
+                      setAmount(String(program.availableToWithdraw));
+                      setError('');
+                    }}
+                    className="text-[11px] font-semibold text-teal-800 hover:underline cursor-pointer"
+                  >
+                    Max ({formatMoney(program.availableToWithdraw, currency)})
+                  </button>
+                )}
+              </div>
               <input
                 id="aff-payout-amount"
                 type="number"
-                min={state.settings.affiliateMinPayout}
-                step="10"
+                step="any"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -263,6 +301,13 @@ export default function AccountAffiliatePayoutsPage() {
               Request Affiliate Payout
             </button>
           </form>
+
+          <ShopWithWalletBanner
+            balances={payoutBalances}
+            currency={currency}
+            cartItemCount={cartItemCount}
+            compact
+          />
         </div>
 
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">

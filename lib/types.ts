@@ -79,6 +79,12 @@ export interface Address {
   postalCode: string;
 }
 
+export interface ProgramWalletBalances {
+  affiliate: number;
+  mlm: number;
+  cashback: number;
+}
+
 export interface User {
   id: string;
   name: string;
@@ -90,8 +96,10 @@ export interface User {
   referralCode: string;
   sponsorId: string | null;
   affiliateStatus: AffiliateStatus;
-  affiliateCommissionOverride?: number; // optional % override
+  affiliateCommissionOverride?: number; // optional % or fixed MAD/unit override
+  affiliateCommissionType?: CommissionValueType;
   walletBalance: number;
+  programBalances?: ProgramWalletBalances;
   payoutPreference?: PayoutPreference;
   createdAt: string;
   addresses: Address[];
@@ -258,6 +266,7 @@ export interface Order {
   cashbackRateOrAmount?: number;
   customerOrderSequence?: number;
   walletAmountUsed?: number;
+  walletSourceBreakdown?: ProgramWalletBalances & { storeCredit?: number };
   walletRefunded?: boolean;
   createdAt: string;
 }
@@ -475,7 +484,8 @@ export interface StoreSettings {
   affiliateCookieDays: number;
   affiliateAttributionModel: 'last_click' | 'first_click';
   affiliateBlockSelfReferral: boolean;
-  affiliateDefaultRate: number; // %
+  affiliateDefaultRate: number; // % or fixed MAD / unit depending on affiliateDefaultCommissionType
+  affiliateDefaultCommissionType?: CommissionValueType;
   affiliateHoldDays: number;
   affiliateMinPayout: number;
   affiliateAutoApprove: boolean;

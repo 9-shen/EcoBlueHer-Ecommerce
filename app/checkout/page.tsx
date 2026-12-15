@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { CheckCircle2, Coins, Lock, ShieldCheck, Wallet } from 'lucide-react';
 import { StorefrontShell } from '@/components/StorefrontShell';
 import { SafeImage } from '@/components/SafeImage';
+import { WalletEarningsBreakdown } from '@/components/checkout/WalletEarningsBreakdown';
 import {
   calculateOrderCashback,
   countCustomerQualifyingOrders,
@@ -16,6 +17,7 @@ import {
   getEffectiveProductPrice,
   roundMoney,
 } from '@/lib/commission-engine';
+import { calculateCustomerPayoutBalances } from '@/lib/payout-balances';
 import { formatVariationLabel, getEffectiveVariationPrice } from '@/lib/product-variants';
 import { useApp } from '@/lib/store';
 import {
@@ -111,6 +113,17 @@ export default function CheckoutPage() {
     vatRate: state.settings.vatRate,
     paymentFee: 0,
   });
+
+  const payoutBalances = useMemo(() => {
+    if (!currentUser) return null;
+    return calculateCustomerPayoutBalances({
+      user: currentUser,
+      orders: state.orders,
+      commissions: state.commissions,
+      payoutRequests: state.payoutRequests,
+      settings: state.settings,
+    });
+  }, [currentUser, state.orders, state.commissions, state.payoutRequests, state.settings]);
 
   const walletEval = calculateWalletCheckoutApplication({
     baseOrderTotal: baseTotals.total,
@@ -542,12 +555,12 @@ export default function CheckoutPage() {
                           </div>
                           <p className="mt-1 text-xs text-slate-600">
                             {walletEval.canPayFullyWithWallet
-                              ? `Covers 100% of this order instantly. Remaining wallet balance after purchase: ${formatMoney(
+                              ? `Covers 100% of this order instantly using your combined Affiliate, Referral, and Cashback earnings. Remaining wallet balance after purchase: ${formatMoney(
                                   Math.max(0, roundMoney(currentUser.walletBalance - baseTotals.total)),
                                   currency
                                 )}.`
                               : currentUser.walletBalance > 0
-                                ? `Your wallet balance (${formatMoney(
+                                ? `Your combined wallet balance (${formatMoney(
                                     currentUser.walletBalance,
                                     currency
                                   )}) is below the ${formatMoney(
@@ -556,6 +569,12 @@ export default function CheckoutPage() {
                                   )} order total. Choose a payment method below and check "Apply Wallet Balance" to pay the rest.`
                                 : 'Your wallet balance is currently 0.00 MAD. Earn cashback, affiliate, or referral rewards to shop with your wallet.'}
                           </p>
+                          {payoutBalances && (
+                            <WalletEarningsBreakdown
+                              balances={payoutBalances}
+                              currency={currency}
+                            />
+                          )}
                         </div>
                       </div>
                     </label>

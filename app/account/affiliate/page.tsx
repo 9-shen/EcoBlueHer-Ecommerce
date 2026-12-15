@@ -8,7 +8,12 @@ import {
 } from '@/components/ui/SearchableCombobox';
 import { TablePagination } from '@/components/ui/TablePagination';
 import { queryAccountTrackingLinks } from '@/lib/account-table-query';
-import { formatMoney, getEffectiveProductPrice } from '@/lib/commission-engine';
+import {
+  formatAffiliateCommissionLabel,
+  formatMoney,
+  getAffiliateDefaultCommissionType,
+  getEffectiveProductPrice,
+} from '@/lib/commission-engine';
 import {
   queryAffiliateTargetOptions,
   type ComboboxOption,
@@ -134,6 +139,19 @@ export default function AccountAffiliatePage() {
 
   if (!currentUser) return null;
 
+  const hasPartnerOverride = currentUser.affiliateCommissionOverride != null;
+  const effectiveAffRate = hasPartnerOverride
+    ? currentUser.affiliateCommissionOverride!
+    : state.settings.affiliateDefaultRate;
+  const effectiveAffType = hasPartnerOverride
+    ? (currentUser.affiliateCommissionType ?? 'percentage')
+    : getAffiliateDefaultCommissionType(state.settings);
+  const effectiveAffLabel = formatAffiliateCommissionLabel(
+    effectiveAffRate,
+    effectiveAffType,
+    currency
+  );
+
   const totalClicks = myLinks.reduce((s, l) => s + l.clicks, 0);
   const totalConversions = myLinks.reduce((s, l) => s + l.conversions, 0);
   const totalRevenue = myLinks.reduce((s, l) => s + l.revenue, 0);
@@ -173,9 +191,11 @@ export default function AccountAffiliatePage() {
             arrives via your link and purchases within {state.settings.affiliateCookieDays} days,
             you earn{' '}
             <strong className="font-mono text-slate-900">
-              {currentUser.affiliateCommissionOverride ?? state.settings.affiliateDefaultRate}%
+              {effectiveAffLabel}
             </strong>{' '}
-            commission on the net product total.
+            {effectiveAffType === 'fixed'
+              ? 'commission per referred item sold.'
+              : 'commission on the net product total.'}
           </p>
           <button
             type="button"
@@ -192,7 +212,7 @@ export default function AccountAffiliatePage() {
             <div className="bg-white border border-slate-200 rounded-lg p-5">
               <p className="text-xs text-slate-500">Commission Rate</p>
               <p className="mt-1.5 font-mono tabular-nums text-xl font-semibold text-teal-800">
-                {currentUser.affiliateCommissionOverride ?? state.settings.affiliateDefaultRate}%
+                {effectiveAffLabel}
               </p>
             </div>
             <div className="bg-white border border-slate-200 rounded-lg p-5">

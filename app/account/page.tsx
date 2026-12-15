@@ -7,7 +7,13 @@ import { PayoutPreferenceCard } from '@/components/account/PayoutPreferenceCard'
 import { TablePagination } from '@/components/ui/TablePagination';
 import { queryAccountOrders } from '@/lib/account-table-query';
 import { formatCashbackRuleLabel, getCustomerCashbackStats } from '@/lib/cashback';
-import { buildMlmTree, formatMoney } from '@/lib/commission-engine';
+import {
+  buildMlmTree,
+  formatAffiliateCommissionLabel,
+  formatMoney,
+  getAffiliateDefaultCommissionType,
+} from '@/lib/commission-engine';
+import { calculateCustomerPayoutBalances } from '@/lib/payout-balances';
 import { useApp } from '@/lib/store';
 
 export default function AccountOverviewPage() {
@@ -65,6 +71,14 @@ export default function AccountOverviewPage() {
     settings: state.settings,
   });
 
+  const payoutBalances = calculateCustomerPayoutBalances({
+    user: currentUser,
+    orders: state.orders,
+    commissions: state.commissions,
+    payoutRequests: state.payoutRequests,
+    settings: state.settings,
+  });
+
   const handleCopyCode = () => {
     const link = `${window.location.origin}/register?ref=${currentUser.referralCode}`;
     navigator.clipboard?.writeText(link).catch(() => {});
@@ -105,7 +119,13 @@ export default function AccountOverviewPage() {
         <div className="bg-white border border-slate-200 rounded-lg p-5">
           <p className="text-xs text-slate-500">Available Wallet</p>
           <p className="mt-1.5 font-mono tabular-nums text-xl font-semibold text-slate-900 whitespace-nowrap">
-            {formatMoney(currentUser.walletBalance, currency)}
+            {formatMoney(payoutBalances.combinedShopWallet, currency)}
+          </p>
+          <p className="mt-1 text-[11px] text-slate-500 truncate">
+            All earnings combined ·{' '}
+            <Link href="/account/earnings" className="text-teal-800 font-medium hover:underline">
+              Withdraw per program
+            </Link>
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-lg p-5">
@@ -213,8 +233,14 @@ export default function AccountOverviewPage() {
           <div>
             <h2 className="text-base font-semibold text-slate-900">Join the Affiliate Program</h2>
             <p className="mt-1 text-sm text-slate-600">
-              Earn {state.settings.affiliateDefaultRate}% commission on every purchase made through
-              your custom product, category, or homepage links.
+              Earn{' '}
+              {formatAffiliateCommissionLabel(
+                state.settings.affiliateDefaultRate,
+                getAffiliateDefaultCommissionType(state.settings),
+                currency
+              )}{' '}
+              commission on every purchase made through your custom product, category, or homepage
+              links.
             </p>
           </div>
           <button

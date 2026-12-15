@@ -5,6 +5,7 @@ import {
   calculateOrderCommissions,
   calculateOrderTotals,
   calculateProgramPayoutSummary,
+  formatAffiliateCommissionLabel,
   removeCategoryMlmRule,
   resolveProductMlmRule,
   resolveSponsorChain,
@@ -824,6 +825,133 @@ test('Wholesale Referral Network rule overrides retail category rules for wholes
   assert.equal(resolvedFallback.isCustom, false);
   assert.equal(resolvedFallback.scopeLabel, 'Global Default');
 });
+
+test('Store-default affiliate commission supports both fixed MAD/unit and percentage with proper override precedence', () => {
+  const defaultPartner = makeUser('AFF1', 'Default Partner', null, 'approved');
+  const overridePartner: User = {
+    ...makeUser('AFF2', 'Override Partner', null, 'approved'),
+    affiliateCommissionOverride: 12,
+  };
+  const buyer = makeUser('BUYER', 'Buyer', null, 'none');
+
+  const pctOverrideProduct: Product = {
+    ...sampleProduct,
+    id: 'p-pct',
+    affiliateCommissionType: 'percentage',
+    affiliateCommissionOverride: 10,
+  };
+
+  const fixedDefaultSettings: StoreSettings = {
+    ...baseSettings,
+    programPolicy: 'affiliate_only',
+    affiliateDefaultCommissionType: 'fixed',
+    affiliateDefaultRate: 25,
+  };
+
+  // 1. Default partner selling 3 units of regular product -> 25 MAD/unit x 3 = 75 MAD fixed
+  const fixedComms = calculateOrderCommissions({
+    order: {
+      id: 'ord-aff-fix-1',
+      number: 'DA-AF-1',
+      userId: 'BUYER',
+      subtotal: 3000,
+      discount: 0,
+      affiliateId: 'AFF1',
+      items: [
+        {
+          productId: 'p1',
+          title: sampleProduct.title,
+          sku: sampleProduct.sku,
+          quantity: 3,
+          unitPrice: 1000,
+          total: 3000,
+        },
+      ],
+    },
+    users: [defaultPartner, buyer],
+    products: [sampleProduct],
+    mlmLevels: defaultLevels,
+    settings: fixedDefaultSettings,
+  });
+
+  assert.equal(fixedComms.length, 1);
+  assert.equal(fixedComms[0].type, 'fixed');
+  assert.equal(fixedComms[0].rateOrAmount, 25);
+  assert.equal(fixedComms[0].amount, 75);
+
+  // 2. Mixed order: 2 units default fixed (50 MAD) + 1 unit product 10% override on 1000 (100 MAD) = 150 MAD
+  const mixedComms = calculateOrderCommissions({
+    order: {
+      id: 'ord-aff-mix-1',
+      number: 'DA-AF-2',
+      userId: 'BUYER',
+      subtotal: 3000,
+      discount: 0,
+      affiliateId: 'AFF1',
+      items: [
+        {
+          productId: 'p1',
+          title: sampleProduct.title,
+          sku: sampleProduct.sku,
+          quantity: 2,
+          unitPrice: 1000,
+          total: 2000,
+        },
+        {
+          productId: 'p-pct',
+          title: pctOverrideProduct.title,
+          sku: pctOverrideProduct.sku,
+          quantity: 1,
+          unitPrice: 1000,
+          total: 1000,
+        },
+      ],
+    },
+    users: [defaultPartner, buyer],
+    products: [sampleProduct, pctOverrideProduct],
+    mlmLevels: defaultLevels,
+    settings: fixedDefaultSettings,
+  });
+
+  assert.equal(mixedComms.length, 1);
+  assert.equal(mixedComms[0].amount, 150);
+
+  // 3. Partner with custom 12% override takes precedence over fixed store default
+  const partnerOverrideComms = calculateOrderCommissions({
+    order: {
+      id: 'ord-aff-ovr-1',
+      number: 'DA-AF-3',
+      userId: 'BUYER',
+      subtotal: 1000,
+      discount: 0,
+      affiliateId: 'AFF2',
+      items: [
+        {
+          productId: 'p1',
+          title: sampleProduct.title,
+          sku: sampleProduct.sku,
+          quantity: 1,
+          unitPrice: 1000,
+          total: 1000,
+        },
+      ],
+    },
+    users: [overridePartner, buyer],
+    products: [sampleProduct],
+    mlmLevels: defaultLevels,
+    settings: fixedDefaultSettings,
+  });
+
+  assert.equal(partnerOverrideComms.length, 1);
+  assert.equal(partnerOverrideComms[0].type, 'percentage');
+  assert.equal(partnerOverrideComms[0].rateOrAmount, 12);
+  assert.equal(partnerOverrideComms[0].amount, 120);
+
+  // 4. Label formatting helper
+  assert.equal(formatAffiliateCommissionLabel(8, 'percentage', 'MAD'), '8%');
+  assert.equal(formatAffiliateCommissionLabel(25, 'fixed', 'MAD'), '25.00 MAD / unit');
+});
+
 
 
 

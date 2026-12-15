@@ -1,9 +1,11 @@
+import { getAffiliateDefaultCommissionType } from './commission-engine';
 import { paginateSlice, type PaginatedResult } from './customer-table-query';
 import { isPendingPayoutStatus } from './payout-preferences';
 import type {
   AffiliateLink,
   AffiliateStatus,
   CommissionRecord,
+  CommissionValueType,
   Order,
   PayoutRequest,
   StoreSettings,
@@ -44,6 +46,7 @@ export interface AffiliateProgramStats {
 export interface AffiliatePartnerRow {
   user: User;
   effectiveRate: number;
+  effectiveCommissionType: CommissionValueType;
   linkCount: number;
   clicks: number;
   conversions: number;
@@ -240,13 +243,18 @@ export function queryAffiliatePartners(
     );
   });
 
+  const defaultCommissionType = getAffiliateDefaultCommissionType(settings);
   const rows: AffiliatePartnerRow[] = filtered.map((user) => {
     const st = statsByUser.get(user.id);
     const orderComm = orderCommByUser.get(user.id) ?? 0;
     const totalCommission = st && st.linkComm > 0 ? st.linkComm : orderComm;
+    const hasOverride = user.affiliateCommissionOverride != null;
     return {
       user,
-      effectiveRate: user.affiliateCommissionOverride ?? settings.affiliateDefaultRate,
+      effectiveRate: hasOverride ? user.affiliateCommissionOverride! : settings.affiliateDefaultRate,
+      effectiveCommissionType: hasOverride
+        ? (user.affiliateCommissionType ?? 'percentage')
+        : defaultCommissionType,
       linkCount: st?.linkCount ?? 0,
       clicks: st?.clicks ?? 0,
       conversions: st?.conversions ?? 0,

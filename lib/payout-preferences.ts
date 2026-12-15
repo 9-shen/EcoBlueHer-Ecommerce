@@ -250,11 +250,18 @@ export function applyPayoutStatusTransition(params: {
   let walletDelta = 0;
 
   if (!wasDeclined && willBeDeclined) {
-    // Refund funds back into user's wallet when declining a payout
+    // Refund funds back into user's wallet and specific program bucket when declining a payout
     walletDelta = roundMoney(target.amount);
+    const sourceKey = target.source ?? 'affiliate';
     nextUsers = users.map((u) => {
       if (u.id !== target.userId) return u;
       const nextBal = roundMoney(u.walletBalance + target.amount);
+      const nextProgramBalances = u.programBalances
+        ? {
+            ...u.programBalances,
+            [sourceKey]: roundMoney(Math.max(0, u.programBalances[sourceKey] + target.amount)),
+          }
+        : undefined;
       nextTxs = [
         {
           id: `wt-dec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -268,14 +275,25 @@ export function applyPayoutStatusTransition(params: {
         },
         ...nextTxs,
       ];
-      return { ...u, walletBalance: nextBal };
+      return {
+        ...u,
+        walletBalance: nextBal,
+        ...(nextProgramBalances ? { programBalances: nextProgramBalances } : {}),
+      };
     });
   } else if (wasDeclined && !willBeDeclined) {
     // Re-opening a declined payout to Pending / Approved / Paid re-deducts the payout amount
     walletDelta = -roundMoney(target.amount);
+    const sourceKey = target.source ?? 'affiliate';
     nextUsers = users.map((u) => {
       if (u.id !== target.userId) return u;
       const nextBal = roundMoney(Math.max(0, u.walletBalance - target.amount));
+      const nextProgramBalances = u.programBalances
+        ? {
+            ...u.programBalances,
+            [sourceKey]: roundMoney(Math.max(0, u.programBalances[sourceKey] - target.amount)),
+          }
+        : undefined;
       nextTxs = [
         {
           id: `wt-reopen-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -289,7 +307,11 @@ export function applyPayoutStatusTransition(params: {
         },
         ...nextTxs,
       ];
-      return { ...u, walletBalance: nextBal };
+      return {
+        ...u,
+        walletBalance: nextBal,
+        ...(nextProgramBalances ? { programBalances: nextProgramBalances } : {}),
+      };
     });
   }
 

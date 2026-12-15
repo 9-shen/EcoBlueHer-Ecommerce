@@ -42,6 +42,7 @@ export const SEED_SETTINGS: StoreSettings = {
   affiliateAttributionModel: 'last_click',
   affiliateBlockSelfReferral: true,
   affiliateDefaultRate: 8,
+  affiliateDefaultCommissionType: 'percentage',
   affiliateHoldDays: 14,
   affiliateMinPayout: 200,
   affiliateAutoApprove: false,
@@ -133,6 +134,7 @@ export const SEED_USERS: User[] = [
     sponsorId: null,
     affiliateStatus: 'approved',
     walletBalance: 1420,
+    programBalances: { affiliate: 780, mlm: 490, cashback: 150 },
     createdAt: '2026-06-01T09:00:00Z',
     addresses: [
       {
@@ -160,6 +162,7 @@ export const SEED_USERS: User[] = [
     affiliateStatus: 'approved',
     affiliateCommissionOverride: 10,
     walletBalance: 864.5,
+    programBalances: { affiliate: 460, mlm: 284.5, cashback: 120 },
     payoutPreference: {
       method: 'paypal',
       paypalEmail: 'nadia.payouts@daratlas.ma',
@@ -191,6 +194,7 @@ export const SEED_USERS: User[] = [
     sponsorId: 'u-admin',
     affiliateStatus: 'approved',
     walletBalance: 410,
+    programBalances: { affiliate: 240, mlm: 125, cashback: 45 },
     payoutPreference: {
       method: 'paypal',
       paypalEmail: 'youssef.tazi@daratlas.ma',
@@ -222,6 +226,7 @@ export const SEED_USERS: User[] = [
     sponsorId: 'u-nadia',
     affiliateStatus: 'approved',
     walletBalance: 295,
+    programBalances: { affiliate: 110, mlm: 150, cashback: 35 },
     payoutPreference: {
       method: 'wire_transfer',
       bankName: 'BMCE Bank of Africa',
@@ -256,6 +261,7 @@ export const SEED_USERS: User[] = [
     sponsorId: 'u-nadia',
     affiliateStatus: 'pending',
     walletBalance: 120,
+    programBalances: { affiliate: 0, mlm: 85, cashback: 35 },
     createdAt: '2026-08-21T16:45:00Z',
     addresses: [],
   },
@@ -271,6 +277,7 @@ export const SEED_USERS: User[] = [
     sponsorId: 'u-salma',
     affiliateStatus: 'none',
     walletBalance: 85,
+    programBalances: { affiliate: 0, mlm: 55, cashback: 30 },
     payoutPreference: {
       method: 'custom',
       customMethodName: 'Wise Multi-Currency',
@@ -292,6 +299,7 @@ export const SEED_USERS: User[] = [
     sponsorId: 'u-salma',
     affiliateStatus: 'none',
     walletBalance: 45,
+    programBalances: { affiliate: 0, mlm: 0, cashback: 45 },
     createdAt: '2026-09-28T13:10:00Z',
     addresses: [],
   },
@@ -307,6 +315,7 @@ export const SEED_USERS: User[] = [
     sponsorId: 'u-meriem',
     affiliateStatus: 'none',
     walletBalance: 0,
+    programBalances: { affiliate: 0, mlm: 0, cashback: 0 },
     createdAt: '2026-10-14T17:00:00Z',
     addresses: [],
   },
@@ -322,6 +331,7 @@ export const SEED_USERS: User[] = [
     sponsorId: 'u-youssef',
     affiliateStatus: 'approved',
     walletBalance: 160,
+    programBalances: { affiliate: 95, mlm: 40, cashback: 25 },
     createdAt: '2026-10-20T08:40:00Z',
     addresses: [],
   },

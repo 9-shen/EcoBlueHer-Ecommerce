@@ -22,10 +22,14 @@ import type {
   AffiliatePartnersQueryParams,
   AffiliateProgramStats,
 } from '@/lib/affiliate-stats';
-import { formatMoney } from '@/lib/commission-engine';
+import {
+  formatAffiliateCommissionLabel,
+  formatMoney,
+  getAffiliateDefaultCommissionType,
+} from '@/lib/commission-engine';
 import type { PaginatedResult } from '@/lib/customer-table-query';
 import { useApp } from '@/lib/store';
-import type { AffiliateStatus } from '@/lib/types';
+import type { AffiliateStatus, CommissionValueType } from '@/lib/types';
 
 interface AdminAffiliateDashboardProps {
   initialPartnersParams: AffiliatePartnersQueryParams;
@@ -149,6 +153,9 @@ export function AdminAffiliateDashboard({
 
   // Rules form state
   const [cookieDays, setCookieDays] = useState(String(state.settings.affiliateCookieDays));
+  const [defaultCommissionType, setDefaultCommissionType] = useState<CommissionValueType>(() =>
+    getAffiliateDefaultCommissionType(state.settings)
+  );
   const [defaultRate, setDefaultRate] = useState(String(state.settings.affiliateDefaultRate));
   const [holdDays, setHoldDays] = useState(String(state.settings.affiliateHoldDays));
   const [minPayout, setMinPayout] = useState(String(state.settings.affiliateMinPayout));
@@ -161,6 +168,7 @@ export function AdminAffiliateDashboard({
     if (!hydrated || rulesSyncedRef.current) return;
     rulesSyncedRef.current = true;
     setCookieDays(String(state.settings.affiliateCookieDays));
+    setDefaultCommissionType(getAffiliateDefaultCommissionType(state.settings));
     setDefaultRate(String(state.settings.affiliateDefaultRate));
     setHoldDays(String(state.settings.affiliateHoldDays));
     setMinPayout(String(state.settings.affiliateMinPayout));
@@ -168,12 +176,7 @@ export function AdminAffiliateDashboard({
     setBlockSelf(state.settings.affiliateBlockSelfReferral);
   }, [
     hydrated,
-    state.settings.affiliateCookieDays,
-    state.settings.affiliateDefaultRate,
-    state.settings.affiliateHoldDays,
-    state.settings.affiliateMinPayout,
-    state.settings.affiliateAttributionModel,
-    state.settings.affiliateBlockSelfReferral,
+    state.settings,
   ]);
 
   // Partners table state
@@ -202,7 +205,10 @@ export function AdminAffiliateDashboard({
   }, [state]);
 
   const affiliateDigest = state.users
-    .map((u) => `${u.id}:${u.affiliateStatus}:${u.affiliateCommissionOverride ?? ''}`)
+    .map(
+      (u) =>
+        `${u.id}:${u.affiliateStatus}:${u.affiliateCommissionOverride ?? ''}:${u.affiliateCommissionType ?? ''}`
+    )
     .join('|');
   const linksDigest = state.affiliateLinks
     .map((l) => `${l.id}:${l.clicks}:${l.conversions}:${l.commissionEarned}`)
@@ -211,7 +217,7 @@ export function AdminAffiliateDashboard({
     .filter((p) => (p.source ?? 'affiliate') === 'affiliate')
     .map((p) => `${p.id}:${p.status}:${p.amount}`)
     .join('|');
-  const stateFingerprint = `${hydrated ? 1 : 0}:${state.settings.affiliateDefaultRate}:${affiliateDigest}:${linksDigest}:${payoutsDigest}`;
+  const stateFingerprint = `${hydrated ? 1 : 0}:${getAffiliateDefaultCommissionType(state.settings)}:${state.settings.affiliateDefaultRate}:${affiliateDigest}:${linksDigest}:${payoutsDigest}`;
 
   // Keep URL search params synced cleanly
   useEffect(() => {
@@ -317,11 +323,18 @@ export function AdminAffiliateDashboard({
 
   const handleSaveRules = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedRate = Number(defaultRate);
+    const sanitizedRate = Number.isFinite(parsedRate)
+      ? Math.max(0, defaultCommissionType === 'percentage' ? Math.min(100, parsedRate) : parsedRate)
+      : 8;
+    const parsedHold = Number(holdDays);
+    const parsedMinPayout = Number(minPayout);
     updateSettings({
       affiliateCookieDays: Math.min(365, Math.max(1, Number(cookieDays) || 30)),
-      affiliateDefaultRate: Math.max(0, Number(defaultRate) || 8),
-      affiliateHoldDays: Math.max(0, Number(holdDays) || 14),
-      affiliateMinPayout: Math.max(0, Number(minPayout) || 200),
+      affiliateDefaultCommissionType: defaultCommissionType,
+      affiliateDefaultRate: sanitizedRate,
+      affiliateHoldDays: Number.isFinite(parsedHold) ? Math.max(0, parsedHold) : 14,
+      affiliateMinPayout: Number.isFinite(parsedMinPayout) ? Math.max(0, parsedMinPayout) : 200,
       affiliateAttributionModel: model,
       affiliateBlockSelfReferral: blockSelf,
     });
@@ -506,7 +519,7 @@ export function AdminAffiliateDashboard({
           Cookie Tracking & Commission Rules
         </h2>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <div>
             <label htmlFor="aff-cookie-days" className="block text-xs font-medium mb-1">
               Cookie Duration (1–365 days)
@@ -523,14 +536,33 @@ export function AdminAffiliateDashboard({
           </div>
 
           <div>
+            <label htmlFor="aff-commission-type" className="block text-xs font-medium mb-1">
+              Commission Type
+            </label>
+            <select
+              id="aff-commission-type"
+              data-testid="aff-commission-type"
+              value={defaultCommissionType}
+              onChange={(e) => setDefaultCommissionType(e.target.value as CommissionValueType)}
+              className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
+            >
+              <option value="percentage">Percentage (%)</option>
+              <option value="fixed">Fixed Amount (MAD)</option>
+            </select>
+          </div>
+
+          <div>
             <label htmlFor="aff-default-rate" className="block text-xs font-medium mb-1">
-              Default Commission (%)
+              {defaultCommissionType === 'fixed'
+                ? 'Default Commission (MAD / unit)'
+                : 'Default Commission (%)'}
             </label>
             <input
               id="aff-default-rate"
+              data-testid="aff-default-rate"
               type="number"
               min="0"
-              max="50"
+              max={defaultCommissionType === 'percentage' ? 100 : undefined}
               step="0.5"
               value={defaultRate}
               onChange={(e) => setDefaultRate(e.target.value)}
@@ -559,7 +591,7 @@ export function AdminAffiliateDashboard({
             <input
               id="aff-min-payout"
               type="number"
-              min="50"
+              min="0"
               value={minPayout}
               onChange={(e) => setMinPayout(e.target.value)}
               className="w-full px-3 py-2 text-sm font-mono border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
@@ -686,7 +718,14 @@ export function AdminAffiliateDashboard({
                 </tr>
               ) : (
                 partnersResult.items.map(
-                  ({ user: partner, effectiveRate, clicks, conversions, commissionEarned }) => (
+                  ({
+                    user: partner,
+                    effectiveRate,
+                    effectiveCommissionType,
+                    clicks,
+                    conversions,
+                    commissionEarned,
+                  }) => (
                     <tr
                       key={partner.id}
                       data-testid={`partner-row-${partner.id}`}
@@ -705,7 +744,11 @@ export function AdminAffiliateDashboard({
                         {partner.referralCode}
                       </td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-800 dark:text-slate-200 whitespace-nowrap">
-                        {effectiveRate}%
+                        {formatAffiliateCommissionLabel(
+                          effectiveRate,
+                          effectiveCommissionType,
+                          currency
+                        )}
                       </td>
                       <td className="py-3 px-4 font-mono tabular-nums text-xs text-right text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {clicks.toLocaleString()} / {conversions}

@@ -15,12 +15,14 @@ import {
   Wallet,
 } from 'lucide-react';
 import { SafeImage } from '@/components/SafeImage';
+import { WalletEarningsBreakdown } from '@/components/checkout/WalletEarningsBreakdown';
 import {
   calculateOrderCashback,
   countCustomerQualifyingOrders,
   formatCashbackRuleLabel,
 } from '@/lib/cashback';
 import { calculateOrderTotals, formatMoney, roundMoney } from '@/lib/commission-engine';
+import { calculateCustomerPayoutBalances } from '@/lib/payout-balances';
 import { useApp } from '@/lib/store';
 import {
   calculateWalletCheckoutApplication,
@@ -101,6 +103,17 @@ export default function WholesaleCheckoutPage() {
     vatRate: state.settings.vatRate,
     paymentFee: 0,
   });
+
+  const payoutBalances = useMemo(() => {
+    if (!currentUser) return null;
+    return calculateCustomerPayoutBalances({
+      user: currentUser,
+      orders: state.orders,
+      commissions: state.commissions,
+      payoutRequests: state.payoutRequests,
+      settings: state.settings,
+    });
+  }, [currentUser, state.orders, state.commissions, state.payoutRequests, state.settings]);
 
   const walletEval = calculateWalletCheckoutApplication({
     baseOrderTotal: baseTotals.total,
@@ -546,11 +559,17 @@ export default function WholesaleCheckoutPage() {
                     </div>
                     <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
                       {walletEval.canPayFullyWithWallet
-                        ? `Pay this wholesale order in full using your wallet balance.`
+                        ? `Pay this wholesale order in full using your combined Affiliate, Referral, and Cashback wallet balance.`
                         : currentUser.walletBalance > 0
-                          ? `Balance is below the ${formatMoney(baseTotals.total, currency)} order total. Select a gateway below and apply your wallet balance.`
+                          ? `Combined wallet balance is below the ${formatMoney(baseTotals.total, currency)} order total. Select a gateway below and apply your wallet balance.`
                           : 'No available wallet balance yet.'}
                     </p>
+                    {payoutBalances && (
+                      <WalletEarningsBreakdown
+                        balances={payoutBalances}
+                        currency={currency}
+                      />
+                    )}
                   </div>
                 </label>
 

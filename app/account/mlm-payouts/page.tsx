@@ -4,9 +4,14 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { RotateCcw, Search } from 'lucide-react';
 import { PayoutPreferenceCard } from '@/components/account/PayoutPreferenceCard';
+import { ShopWithWalletBanner } from '@/components/account/ShopWithWalletBanner';
 import { TablePagination } from '@/components/ui/TablePagination';
 import { queryAccountCommissions, queryAccountPayouts } from '@/lib/account-table-query';
 import { calculateProgramPayoutSummary, formatMoney, roundMoney } from '@/lib/commission-engine';
+import {
+  calculateCustomerPayoutBalances,
+  getProgramMinPayout,
+} from '@/lib/payout-balances';
 import {
   formatPayoutMethodLabel,
   formatPayoutPreferenceSummary,
@@ -17,9 +22,11 @@ import { useApp } from '@/lib/store';
 import type { PayoutMethod, PayoutPreference } from '@/lib/types';
 
 export default function AccountMlmPayoutsPage() {
-  const { state, currentUser, currency, requestPayout } = useApp();
+  const { state, currentUser, cart, currency, requestPayout } = useApp();
   const initialPref = formatPayoutPreferenceSummary(currentUser?.payoutPreference);
-  const [amount, setAmount] = useState(String(state.settings.affiliateMinPayout));
+  const [amount, setAmount] = useState(
+    String(getProgramMinPayout('mlm', state.settings))
+  );
   const [method, setMethod] = useState<PayoutMethod>(initialPref.prefillMethod);
   const [accountDetails, setAccountDetails] = useState(initialPref.prefillDetails);
   const [error, setError] = useState('');
@@ -110,7 +117,21 @@ export default function AccountMlmPayoutsPage() {
     [myMlmCommissions, commSearch, commTier, commStatus, commPage, commPageSize]
   );
 
-  if (!currentUser) return null;
+  const payoutBalances = useMemo(() => {
+    if (!currentUser) return null;
+    return calculateCustomerPayoutBalances({
+      user: currentUser,
+      orders: state.orders,
+      commissions: state.commissions,
+      payoutRequests: state.payoutRequests,
+      settings: state.settings,
+    });
+  }, [currentUser, state.orders, state.commissions, state.payoutRequests, state.settings]);
+
+  if (!currentUser || !payoutBalances) return null;
+
+  const program = payoutBalances.mlm;
+  const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const hasPayoutFilters =
     payoutSearch.trim() !== '' || payoutStatus !== 'all' || payoutMethodFilter !== 'all';
@@ -217,25 +238,42 @@ export default function AccountMlmPayoutsPage() {
       {/* Request Form + History */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6">
-          <p className="text-xs text-slate-500">Withdrawable Wallet Balance</p>
-          <p className="mt-1 font-mono tabular-nums text-3xl font-semibold text-slate-900">
-            {formatMoney(currentUser.walletBalance, currency)}
+          <p className="text-xs text-slate-500">Available Referral Balance</p>
+          <p
+            data-testid="referral-payout-available-balance"
+            className="mt-1 font-mono tabular-nums text-3xl font-semibold text-slate-900 whitespace-nowrap"
+          >
+            {formatMoney(program.availableToWithdraw, currency)}
           </p>
           <p className="mt-1 text-xs text-slate-500">
-            Min threshold: {formatMoney(state.settings.affiliateMinPayout, currency)} · Settled by
-            Finance Ops
+            Min Referral payout: {formatMoney(program.minPayout, currency)} · Settled by Finance
+            Ops · Withdrawn independently
           </p>
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
+          <form onSubmit={handleSubmit} noValidate className="mt-5 space-y-3.5">
             <div>
-              <label htmlFor="mlm-payout-amount" className="block text-xs font-medium text-slate-700 mb-1">
-                Referral Payout Amount (MAD)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="mlm-payout-amount" className="block text-xs font-medium text-slate-700">
+                  Referral Payout Amount (MAD)
+                </label>
+                {program.availableToWithdraw > 0 && (
+                  <button
+                    type="button"
+                    data-testid="referral-payout-max-btn"
+                    onClick={() => {
+                      setAmount(String(program.availableToWithdraw));
+                      setError('');
+                    }}
+                    className="text-[11px] font-semibold text-teal-800 hover:underline cursor-pointer"
+                  >
+                    Max ({formatMoney(program.availableToWithdraw, currency)})
+                  </button>
+                )}
+              </div>
               <input
                 id="mlm-payout-amount"
                 type="number"
-                min={state.settings.affiliateMinPayout}
-                step="10"
+                step="any"
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
@@ -302,6 +340,13 @@ export default function AccountMlmPayoutsPage() {
               Request Referral Payout
             </button>
           </form>
+
+          <ShopWithWalletBanner
+            balances={payoutBalances}
+            currency={currency}
+            cartItemCount={cartItemCount}
+            compact
+          />
         </div>
 
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">

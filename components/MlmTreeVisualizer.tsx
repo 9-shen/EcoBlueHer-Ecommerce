@@ -5,12 +5,17 @@ import { Download, RotateCcw, Search } from 'lucide-react';
 import { TablePagination } from '@/components/ui/TablePagination';
 import { queryNetworkTableNodes } from '@/lib/account-table-query';
 import { formatMoney } from '@/lib/commission-engine';
-import type { CurrencyCode, MlmTreeNode } from '@/lib/types';
+import {
+  buildMemberUplineChain,
+  extractUsersFromTree,
+} from '@/lib/referral-upline';
+import type { CurrencyCode, MlmTreeNode, User } from '@/lib/types';
 
 interface MlmTreeVisualizerProps {
   tree: MlmTreeNode | null;
   currency: CurrencyCode;
   title?: string;
+  allUsers?: User[];
 }
 
 function flattenTree(node: MlmTreeNode | null): MlmTreeNode[] {
@@ -24,7 +29,12 @@ function flattenTree(node: MlmTreeNode | null): MlmTreeNode[] {
   return rows;
 }
 
-export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerProps) {
+export function MlmTreeVisualizer({
+  tree,
+  currency,
+  title,
+  allUsers,
+}: MlmTreeVisualizerProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [levelFilter, setLevelFilter] = useState<string>('all');
   const [affiliateFilter, setAffiliateFilter] = useState<string>('all');
@@ -33,37 +43,59 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
 
   const flatNodes = useMemo(() => flattenTree(tree), [tree]);
 
+  const userPool = useMemo(
+    () => (allUsers && allUsers.length > 0 ? allUsers : extractUsersFromTree(tree)),
+    [allUsers, tree]
+  );
+
+  const directUplineByUserId = useMemo(() => {
+    const map = new Map<string, User | null>();
+    for (const node of flatNodes) {
+      const chain = buildMemberUplineChain(node.user.id, userPool, 1);
+      map.set(node.user.id, chain[0]?.user ?? null);
+    }
+    return map;
+  }, [flatNodes, userPool]);
+
   const filteredFlat = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return flatNodes.filter((n) => {
       if (levelFilter !== 'all' && n.level !== Number(levelFilter)) return false;
       if (affiliateFilter !== 'all' && n.user.affiliateStatus !== affiliateFilter) return false;
       if (!q) return true;
+      const upline = directUplineByUserId.get(n.user.id);
+      const matchesUpline = Boolean(
+        upline &&
+          (upline.name.toLowerCase().includes(q) ||
+            upline.email.toLowerCase().includes(q) ||
+            upline.referralCode.toLowerCase().includes(q))
+      );
       return (
         n.user.name.toLowerCase().includes(q) ||
         n.user.email.toLowerCase().includes(q) ||
-        n.user.referralCode.toLowerCase().includes(q)
+        n.user.referralCode.toLowerCase().includes(q) ||
+        matchesUpline
       );
     });
-  }, [flatNodes, searchQuery, levelFilter, affiliateFilter]);
+  }, [flatNodes, searchQuery, levelFilter, affiliateFilter, directUplineByUserId]);
 
-  const tablePageResult = useMemo(
-    () =>
-      queryNetworkTableNodes(flatNodes, {
-        search: searchQuery,
-        level: levelFilter,
-        affiliateStatus: affiliateFilter,
-        page: tablePage,
-        pageSize: tablePageSize,
-      }),
-    [flatNodes, searchQuery, levelFilter, affiliateFilter, tablePage, tablePageSize]
-  );
+  const tablePageResult = useMemo(() => {
+    return queryNetworkTableNodes(filteredFlat, {
+      search: '',
+      level: 'all',
+      affiliateStatus: 'all',
+      page: tablePage,
+      pageSize: tablePageSize,
+    });
+  }, [filteredFlat, tablePage, tablePageSize]);
 
   const handleExportCsv = () => {
     const header = [
       'Tier',
       'Name',
       'Email',
+      'Upline Name',
+      'Upline Email',
       'Referral Code',
       'Affiliate Status',
       'Direct Referrals',
@@ -72,18 +104,23 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
       'Team Sales (MAD)',
       'Joined',
     ];
-    const lines = filteredFlat.map((n) => [
-      n.level === 0 ? 'Root' : `Tier ${n.level}`,
-      `"${n.user.name}"`,
-      n.user.email,
-      n.user.referralCode,
-      n.user.affiliateStatus,
-      String(n.directCount),
-      String(n.totalDownlineCount),
-      n.personalSales.toFixed(2),
-      n.teamSales.toFixed(2),
-      n.user.createdAt.slice(0, 10),
-    ]);
+    const lines = filteredFlat.map((n) => {
+      const upline = directUplineByUserId.get(n.user.id);
+      return [
+        n.level === 0 ? 'Root' : `Tier ${n.level}`,
+        `"${n.user.name}"`,
+        n.user.email,
+        upline ? `"${upline.name}"` : '',
+        upline ? upline.email : '',
+        n.user.referralCode,
+        n.user.affiliateStatus,
+        String(n.directCount),
+        String(n.totalDownlineCount),
+        n.personalSales.toFixed(2),
+        n.teamSales.toFixed(2),
+        n.user.createdAt.slice(0, 10),
+      ];
+    });
     const csv = [header.join(','), ...lines.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -131,9 +168,9 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
                 setSearchQuery(e.target.value);
                 setTablePage(1);
               }}
-              placeholder="Search member or code..."
-              aria-label="Search network member"
-              className="pl-9 pr-3 py-1.5 text-sm rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 w-56"
+              placeholder="Search member, upline, or code..."
+              aria-label="Search network member or upline"
+              className="pl-9 pr-3 py-1.5 text-sm rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 w-60"
             />
           </div>
 
@@ -228,6 +265,7 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
             <tr>
               <th className="py-3 px-4 font-medium">Member</th>
               <th className="py-3 px-4 font-medium">Tier</th>
+              <th className="py-3 px-4 font-medium">Upline</th>
               <th className="py-3 px-4 font-medium">Referral Code</th>
               <th className="py-3 px-4 font-medium">Affiliate</th>
               <th className="py-3 px-4 font-medium text-right">Downline</th>
@@ -238,40 +276,58 @@ export function MlmTreeVisualizer({ tree, currency, title }: MlmTreeVisualizerPr
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {tablePageResult.items.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-8 text-center text-sm text-slate-500">
+                <td colSpan={8} className="py-8 text-center text-sm text-slate-500">
                   No referral program members match your current filters.
                 </td>
               </tr>
             ) : (
-              tablePageResult.items.map((n) => (
-                <tr
-                  key={n.user.id}
-                  className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
-                >
-                  <td className="py-3 px-4">
-                    <p className="font-medium text-slate-900 dark:text-slate-100">{n.user.name}</p>
-                    <p className="text-xs text-slate-500">{n.user.email}</p>
-                  </td>
-                  <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                    {n.level === 0 ? 'Root' : `Tier ${n.level}`}
-                  </td>
-                  <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300">
-                    {n.user.referralCode}
-                  </td>
-                  <td className="py-3 px-4 text-xs capitalize text-slate-600 dark:text-slate-300">
-                    {n.user.affiliateStatus}
-                  </td>
-                  <td className="py-3 px-4 font-mono tabular-nums text-xs text-right text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                    {n.directCount} direct · {n.totalDownlineCount} total
-                  </td>
-                  <td className="py-3 px-4 font-mono tabular-nums text-right text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                    {formatMoney(n.personalSales, currency)}
-                  </td>
-                  <td className="py-3 px-4 font-mono tabular-nums text-right text-teal-800 dark:text-teal-400 whitespace-nowrap">
-                    {formatMoney(n.teamSales, currency)}
-                  </td>
-                </tr>
-              ))
+              tablePageResult.items.map((n) => {
+                const directSponsor = directUplineByUserId.get(n.user.id) ?? null;
+
+                return (
+                  <tr
+                    key={n.user.id}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                  >
+                    <td className="py-3 px-4">
+                      <p className="font-medium text-slate-900 dark:text-slate-100">
+                        {n.user.name}
+                      </p>
+                      <p className="text-xs text-slate-500">{n.user.email}</p>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {n.level === 0 ? 'Root' : `Tier ${n.level}`}
+                    </td>
+                    <td className="py-3 px-4">
+                      {directSponsor ? (
+                        <>
+                          <p className="font-medium text-slate-900 dark:text-slate-100">
+                            {directSponsor.name}
+                          </p>
+                          <p className="text-xs text-slate-500">{directSponsor.email}</p>
+                        </>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {n.user.referralCode}
+                    </td>
+                    <td className="py-3 px-4 text-xs capitalize text-slate-600 dark:text-slate-300">
+                      {n.user.affiliateStatus}
+                    </td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-xs text-right text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                      {n.directCount} direct · {n.totalDownlineCount} total
+                    </td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-right text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                      {formatMoney(n.personalSales, currency)}
+                    </td>
+                    <td className="py-3 px-4 font-mono tabular-nums text-right text-teal-800 dark:text-teal-400 whitespace-nowrap">
+                      {formatMoney(n.teamSales, currency)}
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
         </table>

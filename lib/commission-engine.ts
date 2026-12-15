@@ -2,6 +2,7 @@ import type {
   Category,
   CategoryMlmRule,
   CommissionRecord,
+  CommissionValueType,
   Coupon,
   CurrencyCode,
   MlmLevel,
@@ -19,6 +20,23 @@ import { getActiveExchangeRates, type ExchangeRatesMap } from './exchange-rates'
 
 export const DEFAULT_MLM_SCOPE_ID = 'default';
 export const WHOLESALE_MLM_SCOPE_ID = '__wholesale__';
+
+export function getAffiliateDefaultCommissionType(
+  settings: Pick<StoreSettings, 'affiliateDefaultCommissionType'>
+): CommissionValueType {
+  return settings.affiliateDefaultCommissionType === 'fixed' ? 'fixed' : 'percentage';
+}
+
+export function formatAffiliateCommissionLabel(
+  value: number,
+  type: CommissionValueType,
+  currency: CurrencyCode = 'MAD'
+): string {
+  if (type === 'fixed') {
+    return `${formatMoney(value, currency)} / unit`;
+  }
+  return `${value}%`;
+}
 
 export interface ResolvedProductMlmRule {
   scopeId: string;
@@ -371,7 +389,14 @@ export function calculateOrderCommissions(params: {
   // 1. Affiliate Commission
   if (affiliateEligible && affiliateUser) {
     let affiliateTotal = 0;
-    const defaultRate = affiliateUser.affiliateCommissionOverride ?? settings.affiliateDefaultRate;
+    const hasPartnerOverride = affiliateUser.affiliateCommissionOverride != null;
+    const fallbackRate = hasPartnerOverride
+      ? affiliateUser.affiliateCommissionOverride!
+      : settings.affiliateDefaultRate;
+    const fallbackType: CommissionValueType = hasPartnerOverride
+      ? (affiliateUser.affiliateCommissionType ?? 'percentage')
+      : getAffiliateDefaultCommissionType(settings);
+
     let allFixed = order.items.length > 0;
     let singleFixedRate: number | null = null;
     let singlePctRate: number | null = null;
@@ -379,25 +404,28 @@ export function calculateOrderCommissions(params: {
     for (const item of order.items) {
       const product = productMap.get(item.productId);
       const itemNet = item.total * discountRatio;
-      const overrideVal = product?.affiliateCommissionOverride;
-      const overrideType = product?.affiliateCommissionType ?? 'percentage';
+      const hasProductOverride = product?.affiliateCommissionOverride != null;
+      const itemRate = hasProductOverride ? product!.affiliateCommissionOverride! : fallbackRate;
+      const itemType: CommissionValueType = hasProductOverride
+        ? (product?.affiliateCommissionType ?? 'percentage')
+        : fallbackType;
 
-      if (overrideVal != null && overrideType === 'fixed') {
-        affiliateTotal += overrideVal * item.quantity;
-        singleFixedRate = singleFixedRate === null ? overrideVal : singleFixedRate;
+      if (itemType === 'fixed') {
+        affiliateTotal += itemRate * item.quantity;
+        singleFixedRate = singleFixedRate === null ? itemRate : singleFixedRate;
       } else {
         allFixed = false;
-        const rate = overrideVal != null ? overrideVal : defaultRate;
-        affiliateTotal += (itemNet * rate) / 100;
-        singlePctRate = singlePctRate === null ? rate : singlePctRate;
+        affiliateTotal += (itemNet * itemRate) / 100;
+        singlePctRate = singlePctRate === null ? itemRate : singlePctRate;
       }
     }
 
     const roundedAffiliate = roundMoney(affiliateTotal);
     if (roundedAffiliate > 0) {
-      const recordType = allFixed && singleFixedRate !== null ? 'fixed' : 'percentage';
+      const recordType: CommissionValueType =
+        allFixed && singleFixedRate !== null ? 'fixed' : 'percentage';
       const recordRate =
-        recordType === 'fixed' ? singleFixedRate! : (singlePctRate ?? defaultRate);
+        recordType === 'fixed' ? singleFixedRate! : (singlePctRate ?? fallbackRate);
       results.push({
         id: `comm-aff-${order.id}-${affiliateUser.id}`,
         orderId: order.id,

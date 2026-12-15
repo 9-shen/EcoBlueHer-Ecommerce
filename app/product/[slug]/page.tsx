@@ -14,7 +14,12 @@ import {
   formatCategoryPathLabel,
   getPrimaryProductCategory,
 } from '@/lib/category-breadcrumbs';
-import { formatMoney, getEffectiveProductPrice } from '@/lib/commission-engine';
+import {
+  formatAffiliateCommissionLabel,
+  formatMoney,
+  getAffiliateDefaultCommissionType,
+  getEffectiveProductPrice,
+} from '@/lib/commission-engine';
 import {
   findMatchingVariation,
   formatVariationLabel,
@@ -442,14 +447,21 @@ function ProductDetailInner({
                   <p className="mt-0.5">
                     Earn{' '}
                     <span className="font-mono font-semibold text-teal-800">
-                      {product.affiliateCommissionOverride != null &&
-                      product.affiliateCommissionType === 'fixed'
-                        ? formatMoney(product.affiliateCommissionOverride, currency)
-                        : `${
-                            product.affiliateCommissionOverride ??
-                            currentUser.affiliateCommissionOverride ??
-                            state.settings.affiliateDefaultRate
-                          }%`}
+                      {(() => {
+                        const hasProdOverride = product.affiliateCommissionOverride != null;
+                        const hasUserOverride = currentUser.affiliateCommissionOverride != null;
+                        const val = hasProdOverride
+                          ? product.affiliateCommissionOverride!
+                          : hasUserOverride
+                            ? currentUser.affiliateCommissionOverride!
+                            : state.settings.affiliateDefaultRate;
+                        const type = hasProdOverride
+                          ? (product.affiliateCommissionType ?? 'percentage')
+                          : hasUserOverride
+                            ? (currentUser.affiliateCommissionType ?? 'percentage')
+                            : getAffiliateDefaultCommissionType(state.settings);
+                        return formatAffiliateCommissionLabel(val, type, currency);
+                      })()}
                     </span>{' '}
                     on verified referrals
                   </p>

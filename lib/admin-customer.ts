@@ -1,6 +1,7 @@
 import {
   buildMlmTree,
   calculateProgramPayoutSummary,
+  getAffiliateDefaultCommissionType,
   resolveSponsorChain,
   roundMoney,
   summarizeMlmLevels,
@@ -11,6 +12,7 @@ import type {
   AffiliateLink,
   AffiliateStatus,
   CommissionRecord,
+  CommissionValueType,
   MlmLevel,
   MlmTreeNode,
   Order,
@@ -393,6 +395,7 @@ export interface CustomerDossier {
   orders: Order[];
   totalSpent: number;
   effectiveAffiliateRate: number;
+  effectiveAffiliateCommissionType: CommissionValueType;
   affiliateSummary: ProgramPayoutSummary;
   mlmSummary: ProgramPayoutSummary;
   combinedCommissionsEarned: number;
@@ -455,8 +458,13 @@ export function buildCustomerDossier(params: {
       .reduce((sum, o) => sum + o.total, 0)
   );
 
-  const effectiveAffiliateRate =
-    user.affiliateCommissionOverride ?? settings.affiliateDefaultRate;
+  const hasAffOverride = user.affiliateCommissionOverride != null;
+  const effectiveAffiliateRate = hasAffOverride
+    ? user.affiliateCommissionOverride!
+    : settings.affiliateDefaultRate;
+  const effectiveAffiliateCommissionType: CommissionValueType = hasAffOverride
+    ? (user.affiliateCommissionType ?? 'percentage')
+    : getAffiliateDefaultCommissionType(settings);
 
   const affiliateSummary = calculateProgramPayoutSummary({
     source: 'affiliate',
@@ -542,6 +550,7 @@ export function buildCustomerDossier(params: {
     orders: customerOrders,
     totalSpent,
     effectiveAffiliateRate,
+    effectiveAffiliateCommissionType,
     affiliateSummary,
     mlmSummary,
     combinedCommissionsEarned,

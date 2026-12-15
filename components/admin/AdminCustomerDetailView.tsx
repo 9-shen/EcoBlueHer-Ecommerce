@@ -30,7 +30,7 @@ import {
   canSuspendCustomer,
   type CustomerDossier,
 } from '@/lib/admin-customer';
-import { formatMoney } from '@/lib/commission-engine';
+import { formatAffiliateCommissionLabel, formatMoney } from '@/lib/commission-engine';
 import type {
   CustomerProfileTab,
   CustomerTabQueryResponse,
@@ -361,6 +361,7 @@ export function AdminCustomerDetailView({
     orders,
     totalSpent,
     effectiveAffiliateRate,
+    effectiveAffiliateCommissionType,
     affiliateSummary,
     mlmSummary,
     combinedCommissionsEarned,
@@ -1033,7 +1034,11 @@ export function AdminCustomerDetailView({
                   <div className="p-4">
                     <dt className="text-slate-500">Commission Rate</dt>
                     <dd className="mt-1 font-mono font-semibold text-slate-900 dark:text-white">
-                      {effectiveAffiliateRate}%
+                      {formatAffiliateCommissionLabel(
+                        effectiveAffiliateRate,
+                        effectiveAffiliateCommissionType,
+                        currency
+                      )}
                       {user.affiliateCommissionOverride != null ? ' (Override)' : ''}
                     </dd>
                   </div>

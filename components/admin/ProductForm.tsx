@@ -21,7 +21,11 @@ import {
   validateGallerySelection,
   validateImageFile,
 } from '@/lib/product-media';
-import { formatMoney } from '@/lib/commission-engine';
+import {
+  formatAffiliateCommissionLabel,
+  formatMoney,
+  getAffiliateDefaultCommissionType,
+} from '@/lib/commission-engine';
 import { getProductPriceSummary, getProductType } from '@/lib/product-variants';
 import {
   calculateAffiliatePayoutPreview,
@@ -339,11 +343,19 @@ export function ProductForm({ existingProduct = null }: ProductFormProps) {
     return reg;
   })();
 
+  const storeDefaultAffiliateType = getAffiliateDefaultCommissionType(state.settings);
+  const storeDefaultAffiliateLabel = formatAffiliateCommissionLabel(
+    state.settings.affiliateDefaultRate,
+    storeDefaultAffiliateType,
+    currency
+  );
+
   const affiliatePreview = calculateAffiliatePayoutPreview({
     basePrice: liveStorefrontBasePrice,
     mode: affiliateMode,
     value: affiliateValue.trim() ? Number(affiliateValue) : null,
     storeDefaultRate: state.settings.affiliateDefaultRate,
+    storeDefaultType: storeDefaultAffiliateType,
   });
 
   const parsedWholesalePreview = wholesalePrice.trim() ? Number(wholesalePrice) : null;
@@ -667,7 +679,7 @@ export function ProductForm({ existingProduct = null }: ProductFormProps) {
                   Affiliate Price &amp; Referral Commission
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Use the store default ({state.settings.affiliateDefaultRate}%) or set a custom
+                  Use the store default ({storeDefaultAffiliateLabel}) or set a custom
                   percentage or fixed MAD affiliate payout per sold unit.
                 </p>
               </div>
@@ -699,7 +711,7 @@ export function ProductForm({ existingProduct = null }: ProductFormProps) {
                   className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 rounded-md bg-white dark:bg-slate-950"
                 >
                   <option value="default">
-                    Store Default ({state.settings.affiliateDefaultRate}%)
+                    Store Default ({storeDefaultAffiliateLabel})
                   </option>
                   <option value="percentage">Percentage (%)</option>
                   <option value="fixed">Fixed Amount (MAD / unit)</option>
