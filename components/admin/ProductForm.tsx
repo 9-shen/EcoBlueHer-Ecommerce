@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -12,6 +12,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { SafeImage } from '@/components/SafeImage';
+import { type MediaLibraryItem } from '@/components/admin/DescriptionImageModal';
 import { RichTextEditor } from '@/components/admin/RichTextEditor';
 import { SearchableCategorySelect } from '@/components/admin/SearchableCategorySelect';
 import { VariableProductPanel } from '@/components/admin/VariableProductPanel';
@@ -145,6 +146,27 @@ export function ProductForm({ existingProduct = null }: ProductFormProps) {
 
   const featuredInputRef = useRef<HTMLInputElement | null>(null);
   const galleryInputRef = useRef<HTMLInputElement | null>(null);
+
+  const descriptionMediaLibrary = useMemo<MediaLibraryItem[]>(() => {
+    const items: MediaLibraryItem[] = [];
+    if (featuredImage) {
+      items.push({ label: 'Featured Image', url: featuredImage, group: 'Product' });
+    }
+    galleryImages.forEach((url, idx) => {
+      if (url) {
+        items.push({ label: `Gallery Photo ${idx + 1}`, url, group: 'Product' });
+      }
+    });
+    variations.forEach((v) => {
+      if (v.enabled && v.image) {
+        items.push({ label: `Variation ${v.sku || v.id}`, url: v.image, group: 'Product' });
+      }
+    });
+    STUDIO_FALLBACK_IMAGES.forEach((img) => {
+      items.push({ label: img.label, url: img.url, group: 'Studio' });
+    });
+    return items;
+  }, [featuredImage, galleryImages, variations]);
 
   const handleFeaturedFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setFeaturedError('');
@@ -486,6 +508,8 @@ export function ProductForm({ existingProduct = null }: ProductFormProps) {
                 id="prod-long-desc"
                 value={longDescription}
                 onChange={setLongDescription}
+                maxUploadMb={maxUploadMb}
+                mediaLibrary={descriptionMediaLibrary}
               />
             </div>
           </section>

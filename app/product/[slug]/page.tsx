@@ -3,10 +3,10 @@
 import React, { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useSearchParams } from 'next/navigation';
-import Markdown from 'react-markdown';
 import { ArrowLeft, Check, Copy, Minus, Plus, Share2 } from 'lucide-react';
 import { StorefrontShell } from '@/components/StorefrontShell';
 import { ProductCard } from '@/components/ProductCard';
+import { RichDescriptionContent } from '@/components/RichDescriptionContent';
 import { SafeImage } from '@/components/SafeImage';
 import { BreadcrumbTrail } from '@/components/storefront/BreadcrumbTrail';
 import {
@@ -505,9 +505,7 @@ function ProductDetailInner({
               </div>
 
               {activeTab === 'description' ? (
-                <div className="mt-4 text-sm text-slate-600 leading-relaxed prose prose-sm max-w-none">
-                  <Markdown>{product.longDescription}</Markdown>
-                </div>
+                <RichDescriptionContent content={product.longDescription} className="mt-4" />
               ) : (
                 <dl className="mt-4 space-y-2.5 text-sm">
                   {matchedVariation && (
